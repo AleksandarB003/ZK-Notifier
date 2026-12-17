@@ -15,15 +15,15 @@ internal sealed class AboutWindow : Window
     {
         Title = "O aplikaciji: Licence Notifier";
         Icon = AppIcon.Load();
-        Width = 420;
-        Height = 300;
+        Width = 440;
+        SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.White;
 
         var panel = new StackPanel
         {
-            Margin = new Thickness(24),
+            Margin = new Thickness(24, 20, 24, 22),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center
         };
 
@@ -65,17 +65,18 @@ internal sealed class AboutWindow : Window
             Text = "Autor: Dusan Slankamenac" + Environment.NewLine + "© 2026 Dusan Slankamenac",
             Foreground = System.Windows.Media.Brushes.SlateGray,
             TextAlignment = TextAlignment.Center,
-            Margin = new Thickness(0, 0, 0, 18)
+            Margin = new Thickness(0, 0, 0, 4)
         });
 
         var okButton = new Button
         {
             Content = "U redu",
-            Width = 90,
-            Height = 30,
+            Width = 100,
+            Height = 32,
             IsDefault = true,
             IsCancel = true,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            Margin = new Thickness(0, 14, 0, 0)
         };
         okButton.Click += (_, _) => Close();
         panel.Children.Add(okButton);
