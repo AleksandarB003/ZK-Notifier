@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Windows.Forms;
+using CommunityToolkit.WinUI.Notifications;
 using Microsoft.Win32;
 using Notifier.Licence.Api;
 using Notifier.Licence.Logging;
@@ -89,38 +90,38 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _countItem = new ToolStripMenuItem("Broj licenci: -") { Enabled = false };
         _statusItem = new ToolStripMenuItem("Provera nije izvršena") { Enabled = false };
-        _nextCheckItem = new ToolStripMenuItem("Sledeća provera: -") { Enabled = false };
-        _muteStatusItem = new ToolStripMenuItem("Notifikacije utišane") { Enabled = false, Visible = false };
+        _nextCheckItem = new ToolStripMenuItem("Sledeća provera: -") { Enabled = false, Image = MenuIcons.Glyph("\uE823") };
+        _muteStatusItem = new ToolStripMenuItem("Notifikacije utišane") { Enabled = false, Visible = false, Image = MenuIcons.Glyph("\uE74F") };
 
-        var refreshItem = new ToolStripMenuItem("Osveži sada");
+        var refreshItem = new ToolStripMenuItem("Osveži sada") { Image = MenuIcons.Glyph("\uE72C") };
         refreshItem.Click += async (_, _) => await RefreshNowAsync();
 
-        _pauseItem = new ToolStripMenuItem("Pauziraj provere");
+        _pauseItem = new ToolStripMenuItem("Pauziraj provere") { Image = MenuIcons.Glyph("\uE769") };
         _pauseItem.Click += (_, _) => TogglePause();
 
-        var testItem = new ToolStripMenuItem("Test notifikacije");
+        var testItem = new ToolStripMenuItem("Test notifikacije") { Image = MenuIcons.Glyph("\uE7E7") };
         testItem.Click += (_, _) => ShowTestNotification();
 
-        var openItem = new ToolStripMenuItem("Otvori stranicu licenci");
+        var openItem = new ToolStripMenuItem("Otvori stranicu licenci") { Image = MenuIcons.Glyph("\uE774") };
         openItem.Click += (_, _) => OpenUrl(_lastTargetUrl);
 
-        var muteMenu = new ToolStripMenuItem("Utišaj notifikacije");
+        var muteMenu = new ToolStripMenuItem("Utišaj notifikacije") { Image = MenuIcons.Glyph("\uE74F") };
 
-        var mute15m = new ToolStripMenuItem("15 minuta");
+        var mute15m = new ToolStripMenuItem("15 minuta") { Image = MenuIcons.Glyph("\uE823") };
         mute15m.Click += (_, _) => Mute(TimeSpan.FromMinutes(15));
-        var mute30m = new ToolStripMenuItem("30 minuta");
+        var mute30m = new ToolStripMenuItem("30 minuta") { Image = MenuIcons.Glyph("\uE823") };
         mute30m.Click += (_, _) => Mute(TimeSpan.FromMinutes(30));
-        var mute1h = new ToolStripMenuItem("1 sat");
+        var mute1h = new ToolStripMenuItem("1 sat") { Image = MenuIcons.Glyph("\uE823") };
         mute1h.Click += (_, _) => Mute(TimeSpan.FromHours(1));
-        var mute2h = new ToolStripMenuItem("2 sata");
+        var mute2h = new ToolStripMenuItem("2 sata") { Image = MenuIcons.Glyph("\uE823") };
         mute2h.Click += (_, _) => Mute(TimeSpan.FromHours(2));
-        var mute4h = new ToolStripMenuItem("4 sata");
+        var mute4h = new ToolStripMenuItem("4 sata") { Image = MenuIcons.Glyph("\uE823") };
         mute4h.Click += (_, _) => Mute(TimeSpan.FromHours(4));
-        var mute8h = new ToolStripMenuItem("8 sati");
+        var mute8h = new ToolStripMenuItem("8 sati") { Image = MenuIcons.Glyph("\uE823") };
         mute8h.Click += (_, _) => Mute(TimeSpan.FromHours(8));
-        var muteCustom = new ToolStripMenuItem("Prilagođeno...");
+        var muteCustom = new ToolStripMenuItem("Prilagođeno...") { Image = MenuIcons.Glyph("\uE70F") };
         muteCustom.Click += (_, _) => OpenMuteDialog();
-        var unmute = new ToolStripMenuItem("Uključi notifikacije");
+        var unmute = new ToolStripMenuItem("Uključi notifikacije") { Image = MenuIcons.Glyph("\uE767") };
         unmute.Click += (_, _) => Unmute();
 
         muteMenu.DropDownItems.AddRange(new ToolStripItem[]
@@ -137,13 +138,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             unmute
         });
 
-        var settingsItem = new ToolStripMenuItem("Podešavanja...");
+        var settingsItem = new ToolStripMenuItem("Podešavanja...") { Image = MenuIcons.Glyph("\uE713") };
         settingsItem.Click += (_, _) => OpenSettings();
 
-        var openLogItem = new ToolStripMenuItem("Otvori log");
+        var openLogItem = new ToolStripMenuItem("Otvori log") { Image = MenuIcons.Glyph("\uE8A5") };
         openLogItem.Click += (_, _) => OpenLog();
 
-        var exitItem = new ToolStripMenuItem("Izlaz");
+        var exitItem = new ToolStripMenuItem("Izlaz") { Image = MenuIcons.Glyph("\uE8BB") };
         exitItem.Click += (_, _) => ExitApplication();
 
         _menu = new ContextMenuStrip();
@@ -169,6 +170,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _icon.ContextMenuStrip = _menu;
         _icon.BalloonTipClicked += (_, _) => OpenUrl(_lastTargetUrl);
         _icon.DoubleClick += (_, _) => OpenUrl(_lastTargetUrl);
+
+        // Windows toast notifikacije: klik aktivira aplikaciju i otvara targetUrl.
+        ToastNotificationManagerCompat.OnActivated += OnToastActivated;
 
         // Posle sleep/resume i vraćanja mreže ne čekamo interval, odmah proveravamo.
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -460,11 +464,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
             {
                 if (!muted)
                 {
-                    _icon.ShowBalloonTip(
-                        8000,
+                    ShowToast(
                         AppTitle,
                         $"Novih licenci kojima danas ističe važnost: {result.NewCount} (ukupno {result.Count}).",
-                        ToolTipIcon.Info);
+                        result.TargetUrl);
                     MarkMorningSummaryShownIfDue(now);
                 }
             }
@@ -519,7 +522,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
 
         _morningSummaryShownDate = now.Date;
-        _icon.ShowBalloonTip(8000, AppTitle, $"Danas ističe licenci: {count}.", ToolTipIcon.Info);
+        ShowToast(AppTitle, $"Danas ističe licenci: {count}.", _lastTargetUrl);
         AppLog.Write($"Jutarnji pregled prikazan count={count}");
     }
 
@@ -527,8 +530,45 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ShowTestNotification()
     {
-        _icon.ShowBalloonTip(5000, AppTitle, "Test notifikacije: sve radi.", ToolTipIcon.Info);
+        ShowToast(AppTitle, "Test notifikacije: sve radi.", _lastTargetUrl);
         AppLog.Write("Test notifikacije prikazan");
+    }
+
+    /// <summary>
+    /// Prava Windows toast notifikacija; ako iz nekog razloga ne uspe, fallback je balloon.
+    /// </summary>
+    private void ShowToast(string title, string message, string targetUrl)
+    {
+        try
+        {
+            new ToastContentBuilder()
+                .AddArgument("action", "open")
+                .AddArgument("url", targetUrl ?? string.Empty)
+                .AddText(title)
+                .AddText(message)
+                .Show();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"Toast greska: {ex.Message}");
+            _icon.ShowBalloonTip(8000, title, message, ToolTipIcon.Info);
+        }
+    }
+
+    private void OnToastActivated(ToastNotificationActivatedEventArgsCompat e)
+    {
+        try
+        {
+            var args = ToastArguments.Parse(e.Argument);
+            if (args.TryGetValue("url", out string? url) && !string.IsNullOrWhiteSpace(url))
+                OpenUrl(url);
+            else
+                OpenUrl(_lastTargetUrl);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"Toast aktivacija greska: {ex.Message}");
+        }
     }
 
     private void TogglePause()
@@ -536,6 +576,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _paused = !_paused;
         _pauseItem.Checked = _paused;
         _pauseItem.Text = _paused ? "Nastavi provere" : "Pauziraj provere";
+        _pauseItem.Image = MenuIcons.Glyph(_paused ? "\uE768" : "\uE769");
 
         if (_paused)
         {
@@ -770,6 +811,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (disposing && !_disposed)
         {
             _disposed = true;
+            ToastNotificationManagerCompat.OnActivated -= OnToastActivated;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
             _icon.Visible = false;

@@ -25,6 +25,7 @@ public sealed class SettingsWindow : Window
     public SettingsWindow(AppSettings current)
     {
         Title = "Licence Notifier: Podešavanja";
+        Icon = AppIcon.Load();
         Width = 480;
         Height = 330;
         ResizeMode = ResizeMode.NoResize;

@@ -22,7 +22,7 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Rad u Windows system tray-u | `NotifyIcon` u `Tray/TrayApplicationContext.cs`, bez glavnog prozora |
 | Periodična provera licenci koje danas ističu | Polling loop na `IntervalSeconds`, poziva `/api/notifications/licence` |
 | Prikaz trenutnog broja licenci | Broj u tray ikonici + „Broj licenci: N“ u meniju |
-| Obaveštenje o novim stavkama | Balloon notifikacija samo za nove `itemIds` (isti skup se ne ponavlja) |
+| Obaveštenje o novim stavkama | Windows toast notifikacija (Action Center) samo za nove `itemIds` (isti skup se ne ponavlja) |
 | Otvaranje stranice Licence | Klik na notifikaciju (ili meni / double-click) otvara `targetUrl` u browseru |
 | Obrada promene datuma preko noći | `DateRolloverWatcher`: prva provera novog dana je tiha (reset baseline-a) |
 | Obrada nedostupnosti servera | Status „Server nedostupan“, siva ikonica `!`, bez lažnih notifikacija, prethodno stanje se čuva |
@@ -48,6 +48,7 @@ Notifier.sln
 ├─ .github/CODEOWNERS
 └─ src/
    ├─ Notifier.Licence/                  # Windows tray aplikacija (WPF + NotifyIcon)
+   │  ├─ Assets/app.ico                  # ikonica aplikacije (exe, taskbar, prozori)
    │  ├─ Program.cs                      # ulaz, single-instance mutex, pokretanje tray loop-a
    │  ├─ Models/
    │  │  ├─ NotificationPayload.cs       # JSON model: count, itemIds, targetUrl
@@ -65,8 +66,10 @@ Notifier.sln
    │  │  ├─ SettingsStore.cs             # load/save JSON + validacija
    │  │  └─ AutoStartManager.cs          # HKCU Run key za start sa Windows-om
    │  └─ Tray/
-   │     ├─ TrayApplicationContext.cs    # polling loop, meni, notifikacije, status, sva stanja
-   │     ├─ TrayIconFactory.cs           # crta ikonicu (boje po broju, !, II)
+   │     ├─ TrayApplicationContext.cs    # polling loop, meni, Windows toast notifikacije, status
+   │     ├─ TrayIconFactory.cs           # crta tray ikonicu (boje po broju, !, II)
+   │     ├─ MenuIcons.cs                 # ikonice za stavke tray menija (Segoe MDL2 Assets)
+   │     ├─ AppIcon.cs                   # učitava app.ico za WPF prozore
    │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval, auto-start, jutarnji pregled
    │     └─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje (dani/sati/minuti)
    └─ Notifier.MockApi/                  # mock server (ASP.NET Core minimal API)
@@ -154,7 +157,7 @@ Invoke-RestMethod -Method Post http://localhost:5170/dev/reset
 - zato radi i scenario `3 → 3` (`#301` otišao, `#302` došao → javlja se `#302`), a iste stavke se ne ponavljaju.
 
 ### 6.5 Notifikacija i klik
-Ako ima novih ID-jeva, `NotifyIcon.ShowBalloonTip` prikazuje „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik (`BalloonTipClicked`) otvara `targetUrl` preko `Process.Start` (samo `http`/`https`).
+Ako ima novih ID-jeva, prikazuje se prava **Windows toast notifikacija** (`CommunityToolkit.WinUI.Notifications`, vidljiva u Windows Notifications / Action Center): „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik aktivira aplikaciju preko `ToastNotificationManagerCompat.OnActivated`, parsira argumente i otvara `targetUrl` preko `Process.Start` (samo `http`/`https`). Ako toast iz nekog razloga ne uspe, fallback je `NotifyIcon.ShowBalloonTip`.
 
 ### 6.6 Prelazak datuma
 U ponoć se kriterijum „danas ističe“ promeni, pa bi običan diff prijavio lažne „nove“ stavke. Zato `DateRolloverWatcher` na prelasku dana poziva `ChangeDetector.Reset()`: prva provera novog dana je tiha, bez notifikacije; sve što stvarno dođe kasnije tokom dana se normalno javlja.
@@ -229,7 +232,7 @@ dotnet run --project src/Notifier.Licence
 Ili direktno izgrađen `.exe` (bez konzole):
 
 ```
-src\Notifier.Licence\bin\Debug\net8.0-windows\LicenceNotifier.exe
+src\Notifier.Licence\bin\Debug\net8.0-windows10.0.19041.0\LicenceNotifier.exe
 ```
 
 Build:

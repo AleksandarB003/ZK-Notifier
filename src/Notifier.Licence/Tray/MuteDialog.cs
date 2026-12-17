@@ -23,6 +23,7 @@ internal sealed class MuteDialog : Window
     public MuteDialog()
     {
         Title = "Utišaj notifikacije: prilagođeno";
+        Icon = AppIcon.Load();
         Width = 460;
         Height = 235;
         ResizeMode = ResizeMode.NoResize;
