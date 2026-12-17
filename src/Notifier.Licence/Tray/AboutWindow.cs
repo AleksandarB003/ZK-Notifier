@@ -62,7 +62,7 @@ internal sealed class AboutWindow : Window
 
         panel.Children.Add(new TextBlock
         {
-            Text = "Autor: Dusan Slankamenac" + Environment.NewLine + "© 2026 Dusan Slankamenac",
+            Text = "Autor: Dusan Slankamenac",
             Foreground = System.Windows.Media.Brushes.SlateGray,
             TextAlignment = TextAlignment.Center,
             Margin = new Thickness(0, 0, 0, 4)
