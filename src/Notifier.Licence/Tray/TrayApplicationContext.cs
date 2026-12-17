@@ -145,7 +145,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         muteCustom.Click += (_, _) => OpenMuteDialog();
         _disableNotificationsItem = new ToolStripMenuItem("Isključi notifikacije (trajno)") { Image = MenuIcons.Glyph("\uE74F") };
         _disableNotificationsItem.Click += (_, _) => DisableNotificationsPermanently();
-        _enableNotificationsItem = new ToolStripMenuItem("Uključi notifikacije") { Image = MenuIcons.Glyph("\uE767") };
+        _enableNotificationsItem = new ToolStripMenuItem("Uključi notifikacije (trajno)") { Image = MenuIcons.Glyph("\uE767") };
         _enableNotificationsItem.Click += (_, _) => EnableNotifications();
 
         muteMenu.DropDownItems.AddRange(new ToolStripItem[]
