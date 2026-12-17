@@ -132,9 +132,20 @@ Invoke-RestMethod -Method Post http://localhost:5170/dev/licence/set `
 Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/availability?available=false"
 Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/availability?available=true"
 
-# reset na početno stanje
+# reset na početno stanje (zaustavlja i autoadd)
 Invoke-RestMethod -Method Post http://localhost:5170/dev/reset
+
+# automatski dodaj novu licencu svakih 60 sekundi (repeat=true je podrazumevano)
+Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/autoadd?seconds=60"
+
+# jednokratno: dodaj novu licencu posle 60 sekundi
+Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/autoadd?seconds=60&repeat=false"
+
+# zaustavi automatsko dodavanje
+Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/autoadd?enabled=false"
 ```
+
+`autoadd` svakih N sekundi dodaje novi ID (npr. `[301]` → `[301, 302]` → `[301, 302, 303]`), pa aplikacija pri sledećoj proveri vidi novu licencu i prikaže toast. `GET /dev/licence/state` prikazuje i `autoAddSeconds` / `autoAddRepeat`. Za brži demo možeš interval provere u aplikaciji da spustiš na npr. 10 sekundi ili klikneš *Osveži sada*.
 
 ---
 

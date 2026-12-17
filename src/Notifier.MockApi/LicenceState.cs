@@ -38,6 +38,19 @@ public sealed class LicenceState
             return new LicenceSnapshot(_available, _itemIds.ToArray(), _targetUrl);
     }
 
+    /// <summary>
+    /// Dodaje sledeći novi ID (max + 1, ili 301 ako je lista prazna) i vraća ga.
+    /// </summary>
+    public long AddNextItem()
+    {
+        lock (_sync)
+        {
+            var next = _itemIds.Count == 0 ? 301 : _itemIds.Max() + 1;
+            _itemIds.Add(next);
+            return next;
+        }
+    }
+
     public void Set(IEnumerable<long>? itemIds, string? targetUrl)
     {
         lock (_sync)
