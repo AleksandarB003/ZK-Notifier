@@ -14,7 +14,7 @@ internal enum TrayIconMode
 
 /// <summary>
 /// Tray ikonica za Licence Notifier: zaobljena pločica u boji sa belim ključem
-/// preko gornjeg dela i velikim belim brojem ispod (0 = zelena, 1-9 = plava,
+/// preko gornjeg dela i velikim belim brojem ispod (0 = zelena, 1-9 = narandžasta,
 /// 10+ = crvena).
 /// Greška = siva pločica sa "!", pauza = siva pločica sa "II".
 /// </summary>
@@ -53,7 +53,7 @@ internal static class TrayIconFactory
                     null => Color.FromArgb(15, 118, 110),
                     0 => Color.FromArgb(22, 163, 74),
                     >= HighCountThreshold => Color.FromArgb(220, 38, 38),
-                    _ => Color.FromArgb(37, 99, 235)
+                    _ => Color.FromArgb(234, 88, 12)
                 };
 
                 DrawBase(g, background);

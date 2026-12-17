@@ -35,7 +35,7 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Istorija notifikacija | Meni „Notifikacije (N)“: poslate notifikacije (vreme + tekst), klik otvara `targetUrl`, „Očisti istoriju“ |
 | Potpuno isključivanje notifikacija | Podešavanja: „Prikazuj notifikacije (Windows toast)“ ili u meniju „Utišaj notifikacije“ → „Isključi notifikacije (trajno)“; kad je isključeno, nema toastova (ni test), a postojeće Windows notifikacije se brišu iz Action Center-a |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
-| Boje ikonice | 0 = zelena, 1-9 = plava, 10+ = crvena; greška `!`; pauza `II` |
+| Boje ikonice | 0 = zelena, 1-9 = narandžasta, 10+ = crvena; greška `!`; pauza `II` |
 | Lokalni log | `%AppData%\LicenceNotifier\logs\licence-notifier.log` + meni „Otvori log“ |
 | Utišaj notifikacije | 15/30 min, 1/2/4/8 sati, „Prilagođeno...“ (dani, sati i minuti odjednom, do 365 dana) i „Uključi notifikacije (trajno)“ |
 | Jutarnji pregled | Checkbox u Podešavanjima (podrazumevano uključeno); najviše jednom dnevno posle 08:00 |
@@ -199,7 +199,7 @@ Interval i URL **nisu** deo odgovora servera.
 Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda.
 
 ### 6.11 Ikonica
-`TrayIconFactory` crta **zaobljenu pločicu u boji sa belim ključem preko gornjeg dela i velikim belim brojem ispod**: **0 = zelena**, **1-9 = plava**, **10+ = crvena**. Greška = siva pločica sa `!`; pauza = siva pločica sa `II`. Tako su i ključ i broj vidljivi na maloj ikonici, a ikonica se razlikuje od običnih krugova sa brojem. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje; tooltip je „Licence Notifier: N (ističe danas)“, a meni na vrhu ima naslov „Licence Notifier“.
+`TrayIconFactory` crta **zaobljenu pločicu u boji sa belim ključem preko gornjeg dela i velikim belim brojem ispod**: **0 = zelena**, **1-9 = narandžasta**, **10+ = crvena**. Greška = siva pločica sa `!`; pauza = siva pločica sa `II`. Tako su i ključ i broj vidljivi na maloj ikonici, a ikonica se razlikuje od običnih krugova sa brojem. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje; tooltip je „Licence Notifier: N (ističe danas)“, a meni na vrhu ima naslov „Licence Notifier“.
 
 ### 6.12 Log
 `AppLog` upisuje u `%AppData%\LicenceNotifier\logs\licence-notifier.log` (rotacija na 1 MB, `.old`). Linije sadrže vreme, status, `count`, `new` i error poruku, bez osetljivih podataka. Meni „Otvori log“ otvara fajl.
@@ -281,7 +281,7 @@ Rezultat je jedan fajl: `publish\win-x64\LicenceNotifier.exe` (`publish/` je u `
 
 ## 9. Ručno testiranje
 
-1. Pokreni mock i aplikaciju → u tray-u (strelica pored sata) pojavi se plava ikonica sa `1`; meni kaže „Broj licenci: 1“.
+1. Pokreni mock i aplikaciju → u tray-u (strelica pored sata) pojavi se narandžasta ikonica sa `1`; meni kaže „Broj licenci: 1“.
 2. **Nova stavka, isti broj:** `POST /dev/licence/replace?remove=301&add=302` → sačekaj proveru ili *Osveži sada* → toast „Novih licenci… 1 (ukupno 1)“. Klik otvara `http://localhost:5170/licence` (lokalnu demo stranicu sa brojem i ID-jevima). Ponovi *Osveži sada* → nema nove notifikacije.
 3. **Dodavanje:** `POST /dev/licence/set` sa `{"itemIds":[302,303]}` → toast za 1 novu, broj u tray-u postaje 2.
 4. **Podešavanja:** meni → *Podešavanja...*; nevalidan URL/interval se odbijaju; interval 0 sati, 0 minuta, 10 sekundi i URL `http://localhost:5999` → ikonica siva `!`, „Server nedostupan“; vrati URL na `http://localhost:5170` → oporavak.
@@ -291,7 +291,7 @@ Rezultat je jedan fajl: `publish\win-x64\LicenceNotifier.exe` (`publish/` je u `
 8. **Auto-start:** *Podešavanja...* → uključi „Pokreni automatski sa Windows-om“ → u Registry Editoru se pojavi `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
 9. **Pauza / test / sledeća provera:** *Pauziraj provere* → ikonica siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije → 10 notifikacija* prikaže 10 toastova u Action Center-u i meni „Notifikacije (10)“ ih sve izlista (log beleži svaki); *Nastavi provere* odmah radi proveru.
 10. **Utišavanje:** *Utišaj notifikacije → 30 minuta* (ili *Prilagođeno...* → npr. 1 dan 2 sata 30 minuta) → u meniju piše „Notifikacije utišane do HH:mm“; novi ID ne pravi toast, ali broj/ikona se ažuriraju; *Uključi notifikacije (trajno)* vraća toastove.
-11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 5 stavki → plava; 10+ → crvena.
+11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 5 stavki → narandžasta; 10+ → crvena.
 12. **Jutarnji pregled:** uključi checkbox u Podešavanjima, sačekaj proveru posle 08:00 (ili pomeri sistemski sat) → toast „Danas ističe licenci: N.“ jednom dnevno.
 13. **Log:** meni → *Otvori log* → fajl sadrži linije tipa `OK count=1 new=0` ili `ServerUnavailable error=...`.
 14. **Isključivanje notifikacija:** u meniju *Utišaj notifikacije → Isključi notifikacije (trajno)* (ili u Podešavanjima isključi „Prikazuj notifikacije (Windows toast)“) → postojeće notifikacije nestanu iz Windows Action Center-a, u meniju piše „Notifikacije trajno isključene“; novi ID i *Test notifikacije* ne prikazuju toast (test javi da su isključene), a u logu piše da je toast preskočen. *Uključi notifikacije (trajno)* ih vraća.
