@@ -13,8 +13,9 @@ internal enum TrayIconMode
 }
 
 /// <summary>
-/// Tray ikonica za Licence Notifier: teal zaobljena pločica sa belim ključem,
-/// plus mali badge sa brojem (0 = zeleno, 1-9 = plavo, 10+ = crveno).
+/// Tray ikonica za Licence Notifier: zaobljena pločica u boji sa velikim belim
+/// brojem u centru (0 = zelena, 1-9 = plava, 10+ = crvena) i malim belim
+/// ključem u gornjem levom uglu kao znak prepoznavanja.
 /// Greška = siva pločica sa "!", pauza = siva pločica sa "II".
 /// </summary>
 internal static class TrayIconFactory
@@ -36,22 +37,30 @@ internal static class TrayIconFactory
             if (mode == TrayIconMode.Error)
             {
                 DrawBase(g, Color.FromArgb(107, 114, 128));
-                DrawCenteredGlyph(g, "!", 18f);
+                DrawCenteredGlyph(g, "!", 19f);
             }
             else if (mode == TrayIconMode.Paused)
             {
                 DrawBase(g, Color.FromArgb(107, 114, 128));
                 using var brush = new SolidBrush(Color.White);
-                g.FillRectangle(brush, 10, 9, 4, 14);
-                g.FillRectangle(brush, 18, 9, 4, 14);
+                g.FillRectangle(brush, 10, 8, 4, 16);
+                g.FillRectangle(brush, 18, 8, 4, 16);
             }
             else
             {
-                DrawBase(g, Color.FromArgb(15, 118, 110));
-                DrawKey(g);
+                var background = count switch
+                {
+                    null => Color.FromArgb(15, 118, 110),
+                    0 => Color.FromArgb(22, 163, 74),
+                    >= HighCountThreshold => Color.FromArgb(220, 38, 38),
+                    _ => Color.FromArgb(37, 99, 235)
+                };
+
+                DrawBase(g, background);
+                DrawSmallKey(g);
 
                 if (count is int value)
-                    DrawBadge(g, value);
+                    DrawNumber(g, value);
             }
         }
 
@@ -86,49 +95,36 @@ internal static class TrayIconFactory
         return path;
     }
 
-    private static void DrawKey(Graphics g)
+    /// <summary>
+    /// Mali beli ključ u gornjem levom uglu, da se ikonica razlikuje od drugih
+    /// aplikacija koje samo prikazuju broj.
+    /// </summary>
+    private static void DrawSmallKey(Graphics g)
     {
-        using var pen = new Pen(Color.White, 2.4f)
+        using var pen = new Pen(Color.FromArgb(235, 255, 255, 255), 1.5f)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round,
             LineJoin = LineJoin.Round
         };
 
-        // Glava ključa (prsten)
-        g.DrawEllipse(pen, 6.4f, 6.4f, 9.2f, 9.2f);
-        // Vrat ključa
-        g.DrawLine(pen, 15.4f, 11f, 26f, 11f);
+        // Glava ključa
+        g.DrawEllipse(pen, 3.6f, 3.6f, 4.4f, 4.4f);
+        // Vrat
+        g.DrawLine(pen, 8f, 5.8f, 13.6f, 5.8f);
         // Zupci
-        g.DrawLine(pen, 21.2f, 11f, 21.2f, 16.2f);
-        g.DrawLine(pen, 25.4f, 11f, 25.4f, 15.4f);
+        g.DrawLine(pen, 10.6f, 5.8f, 10.6f, 8.6f);
+        g.DrawLine(pen, 12.6f, 5.8f, 12.6f, 8.2f);
     }
 
-    private static void DrawBadge(Graphics g, int count)
+    private static void DrawNumber(Graphics g, int count)
     {
-        var background = count switch
-        {
-            0 => Color.FromArgb(22, 163, 74),
-            >= HighCountThreshold => Color.FromArgb(220, 38, 38),
-            _ => Color.FromArgb(37, 99, 235)
-        };
-
-        const float centerX = 23f;
-        const float centerY = 23f;
-        const float radius = 6.4f;
-        var rect = new RectangleF(centerX - radius, centerY - radius, radius * 2, radius * 2);
-
-        using (var brush = new SolidBrush(background))
-            g.FillEllipse(brush, rect);
-        using (var pen = new Pen(Color.White, 1f))
-            g.DrawEllipse(pen, rect);
-
         var text = count > 99 ? "99+" : count.ToString();
         var fontSize = text.Length switch
         {
-            <= 1 => 10.5f,
-            2 => 8.8f,
-            _ => 6.6f
+            <= 1 => 19f,
+            2 => 15f,
+            _ => 10f
         };
 
         using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -141,7 +137,7 @@ internal static class TrayIconFactory
             text,
             font,
             Brushes.White,
-            new RectangleF(rect.X, rect.Y - 0.6f, rect.Width, rect.Height),
+            new RectangleF(3, 6, 29, 26),
             format);
     }
 
