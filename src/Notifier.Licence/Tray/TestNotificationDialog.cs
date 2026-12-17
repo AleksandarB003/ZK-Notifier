@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using Notifier.Licence.Logic;
 using Button = System.Windows.Controls.Button;
+using Label = System.Windows.Controls.Label;
 using MessageBox = System.Windows.MessageBox;
 using TextBox = System.Windows.Controls.TextBox;
 
@@ -11,8 +13,6 @@ namespace Notifier.Licence.Tray;
 /// </summary>
 internal sealed class TestNotificationDialog : Window
 {
-    private const int MaxCount = 50;
-
     private readonly TextBox _countBox;
 
     public int? Count { get; private set; }
@@ -21,15 +21,16 @@ internal sealed class TestNotificationDialog : Window
     {
         Title = "Test notifikacije: prilagođeno";
         Icon = AppIcon.Load();
-        Width = 370;
-        Height = 185;
+        Width = 390;
+        SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = System.Windows.Media.Brushes.White;
+        Background = System.Windows.SystemColors.WindowBrush;
+        Foreground = System.Windows.SystemColors.ControlTextBrush;
 
-        var grid = new Grid { Margin = new Thickness(16) };
+        var grid = new Grid { Margin = new Thickness(18, 16, 18, 16) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var panel = new StackPanel
         {
@@ -37,10 +38,11 @@ internal sealed class TestNotificationDialog : Window
             Margin = new Thickness(0, 0, 0, 12)
         };
 
-        var label = new TextBlock
+        var label = new Label
         {
-            Text = $"Broj notifikacija (1-{MaxCount}):",
+            Content = $"Broj notifikacija (1-{InputValidation.MaxTestNotifications}):",
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Padding = new Thickness(0),
             Margin = new Thickness(0, 0, 10, 0)
         };
         _countBox = new TextBox
@@ -49,6 +51,7 @@ internal sealed class TestNotificationDialog : Window
             Width = 70,
             Padding = new Thickness(4, 3, 4, 3)
         };
+        label.Target = _countBox;
         panel.Children.Add(label);
         panel.Children.Add(_countBox);
         Grid.SetRow(panel, 0);
@@ -57,8 +60,7 @@ internal sealed class TestNotificationDialog : Window
         var buttons = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-            VerticalAlignment = System.Windows.VerticalAlignment.Bottom
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right
         };
 
         var sendButton = new Button
@@ -87,15 +89,20 @@ internal sealed class TestNotificationDialog : Window
         grid.Children.Add(buttons);
 
         Content = grid;
+        Loaded += (_, _) =>
+        {
+            _countBox.Focus();
+            _countBox.SelectAll();
+        };
     }
 
     private void OnSendClick(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(_countBox.Text.Trim(), out var count) || count < 1 || count > MaxCount)
+        if (!InputValidation.TryParseNotificationCount(_countBox.Text, out var count, out var error))
         {
             MessageBox.Show(
                 this,
-                $"Broj notifikacija mora biti između 1 i {MaxCount}.",
+                error!,
                 Title,
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);

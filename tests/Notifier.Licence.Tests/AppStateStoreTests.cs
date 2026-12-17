@@ -13,6 +13,8 @@ public class AppStateStoreTests
         var state = new AppStateStore(path).Load();
 
         Assert.Null(state.MorningSummaryShownDate);
+        Assert.False(state.Paused);
+        Assert.Null(state.MuteUntil);
     }
 
     [Fact]
@@ -29,6 +31,36 @@ public class AppStateStoreTests
 
             Assert.Equal(date, store.Load().MorningSummaryShownDate);
             Assert.False(File.Exists(path + ".tmp"));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SaveAndLoad_RoundTrips_PauseAndMuteUntil()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "notifier-state-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(dir, "state.json");
+            var store = new AppStateStore(path);
+            var muteUntil = new DateTimeOffset(2026, 12, 18, 9, 30, 0, TimeSpan.FromHours(1));
+
+            store.Save(new AppState
+            {
+                MorningSummaryShownDate = new DateTime(2026, 12, 17),
+                Paused = true,
+                MuteUntil = muteUntil
+            });
+
+            var loaded = store.Load();
+
+            Assert.Equal(new DateTime(2026, 12, 17), loaded.MorningSummaryShownDate);
+            Assert.True(loaded.Paused);
+            Assert.Equal(muteUntil, loaded.MuteUntil);
         }
         finally
         {

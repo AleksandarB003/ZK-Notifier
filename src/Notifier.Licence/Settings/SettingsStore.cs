@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using Notifier.Licence.Logic;
 
 namespace Notifier.Licence.Settings;
 
@@ -74,15 +75,23 @@ public sealed class SettingsStore
             return false;
         }
 
-        if (!Uri.TryCreate(settings.BaseUrl?.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-        {
-            errors.Add("Adresa servisa mora biti validan http ili https URL.");
-        }
+        if (!UrlPolicy.TryValidateServiceUrl(settings.BaseUrl, out _, out var urlError))
+            errors.Add(urlError!);
 
         if (settings.IntervalSeconds < MinIntervalSeconds || settings.IntervalSeconds > MaxIntervalSeconds)
         {
             errors.Add($"Interval mora biti izmedju {MinIntervalSeconds} i {MaxIntervalSeconds} sekundi.");
+        }
+
+        if (settings.QuietHoursStartMinutes is < 0 or >= QuietHoursPolicy.MinutesPerDay ||
+            settings.QuietHoursEndMinutes is < 0 or >= QuietHoursPolicy.MinutesPerDay)
+        {
+            errors.Add("Quiet hours vreme mora biti između 00:00 i 23:59.");
+        }
+        else if (settings.QuietHoursEnabled &&
+                 settings.QuietHoursStartMinutes == settings.QuietHoursEndMinutes)
+        {
+            errors.Add("Početak i kraj quiet hours ne mogu biti isto vreme.");
         }
 
         return errors.Count == 0;
@@ -116,7 +125,10 @@ public sealed class SettingsStore
             StartWithWindows = settings.StartWithWindows,
             MorningSummaryEnabled = settings.MorningSummaryEnabled,
             NotificationsEnabled = settings.NotificationsEnabled,
-            SoundEnabled = settings.SoundEnabled
+            SoundEnabled = settings.SoundEnabled,
+            QuietHoursEnabled = settings.QuietHoursEnabled,
+            QuietHoursStartMinutes = settings.QuietHoursStartMinutes,
+            QuietHoursEndMinutes = settings.QuietHoursEndMinutes
         };
     }
 }

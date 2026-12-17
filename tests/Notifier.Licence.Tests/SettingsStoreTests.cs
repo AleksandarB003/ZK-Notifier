@@ -16,6 +16,9 @@ public class SettingsStoreTests
         Assert.True(settings.MorningSummaryEnabled);
         Assert.True(settings.NotificationsEnabled);
         Assert.True(settings.SoundEnabled);
+        Assert.False(settings.QuietHoursEnabled);
+        Assert.Equal(22 * 60, settings.QuietHoursStartMinutes);
+        Assert.Equal(7 * 60, settings.QuietHoursEndMinutes);
     }
 
     [Theory]
@@ -44,6 +47,33 @@ public class SettingsStoreTests
     }
 
     [Fact]
+    public void Validate_RejectsUnsafeQuietHoursValues()
+    {
+        Assert.False(SettingsStore.TryValidate(
+            new AppSettings { QuietHoursStartMinutes = -1 },
+            out _));
+        Assert.False(SettingsStore.TryValidate(
+            new AppSettings { QuietHoursEndMinutes = 1440 },
+            out _));
+        Assert.False(SettingsStore.TryValidate(
+            new AppSettings
+            {
+                QuietHoursEnabled = true,
+                QuietHoursStartMinutes = 600,
+                QuietHoursEndMinutes = 600
+            },
+            out _));
+        Assert.True(SettingsStore.TryValidate(
+            new AppSettings
+            {
+                QuietHoursEnabled = true,
+                QuietHoursStartMinutes = 22 * 60,
+                QuietHoursEndMinutes = 7 * 60
+            },
+            out _));
+    }
+
+    [Fact]
     public void Warnings_OnlyForInsecureNonLocalhostHttp()
     {
         Assert.Empty(SettingsStore.GetWarnings(new AppSettings { BaseUrl = "http://localhost:5170" }));
@@ -61,7 +91,10 @@ public class SettingsStoreTests
             StartWithWindows = false,
             MorningSummaryEnabled = false,
             NotificationsEnabled = false,
-            SoundEnabled = false
+            SoundEnabled = false,
+            QuietHoursEnabled = true,
+            QuietHoursStartMinutes = 21 * 60,
+            QuietHoursEndMinutes = 6 * 60
         });
 
         Assert.Equal("http://localhost:5170", normalized.BaseUrl);
@@ -70,6 +103,9 @@ public class SettingsStoreTests
         Assert.False(normalized.MorningSummaryEnabled);
         Assert.False(normalized.NotificationsEnabled);
         Assert.False(normalized.SoundEnabled);
+        Assert.True(normalized.QuietHoursEnabled);
+        Assert.Equal(21 * 60, normalized.QuietHoursStartMinutes);
+        Assert.Equal(6 * 60, normalized.QuietHoursEndMinutes);
     }
 
     [Fact]
@@ -88,7 +124,10 @@ public class SettingsStoreTests
                 StartWithWindows = false,
                 MorningSummaryEnabled = false,
                 NotificationsEnabled = false,
-                SoundEnabled = false
+                SoundEnabled = false,
+                QuietHoursEnabled = true,
+                QuietHoursStartMinutes = 23 * 60,
+                QuietHoursEndMinutes = 6 * 60
             });
 
             var loaded = store.Load();
@@ -99,6 +138,9 @@ public class SettingsStoreTests
             Assert.False(loaded.MorningSummaryEnabled);
             Assert.False(loaded.NotificationsEnabled);
             Assert.False(loaded.SoundEnabled);
+            Assert.True(loaded.QuietHoursEnabled);
+            Assert.Equal(23 * 60, loaded.QuietHoursStartMinutes);
+            Assert.Equal(6 * 60, loaded.QuietHoursEndMinutes);
             Assert.False(File.Exists(path + ".tmp"));
         }
         finally
@@ -125,6 +167,9 @@ public class SettingsStoreTests
             Assert.True(loaded.MorningSummaryEnabled);
             Assert.True(loaded.NotificationsEnabled);
             Assert.True(loaded.SoundEnabled);
+            Assert.False(loaded.QuietHoursEnabled);
+            Assert.Equal(22 * 60, loaded.QuietHoursStartMinutes);
+            Assert.Equal(7 * 60, loaded.QuietHoursEndMinutes);
         }
         finally
         {

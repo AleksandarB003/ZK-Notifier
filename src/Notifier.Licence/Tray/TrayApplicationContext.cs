@@ -30,8 +30,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _countItem;
     private readonly ToolStripMenuItem _statusItem;
+    private readonly ToolStripMenuItem _errorItem;
     private readonly ToolStripMenuItem _nextCheckItem;
     private readonly ToolStripMenuItem _muteStatusItem;
+    private readonly ToolStripMenuItem _openItem;
     private readonly ToolStripMenuItem _pauseItem;
     private readonly ToolStripMenuItem _historyItem;
     private readonly ToolStripMenuItem _disableNotificationsItem;
@@ -104,18 +106,28 @@ internal sealed class TrayApplicationContext : ApplicationContext
             "LicenceNotifier");
         _history = new NotificationHistory(Path.Combine(appDataDirectory, "history.json"));
         _stateStore = new AppStateStore(Path.Combine(appDataDirectory, "state.json"));
-        _morningSummary = new MorningSummaryPolicy(MorningSummaryStart, _stateStore.Load().MorningSummaryShownDate);
+        var savedState = _stateStore.Load();
+        _paused = savedState.Paused;
+        _muteUntil = savedState.MuteUntil is { } savedMute && savedMute > DateTimeOffset.Now
+            ? savedMute
+            : null;
+        _morningSummary = new MorningSummaryPolicy(MorningSummaryStart, savedState.MorningSummaryShownDate);
         _scheduleTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         _scheduleTimer.Tick += (_, _) => UpdateScheduleLabel();
 
         foreach (var warning in SettingsStore.GetWarnings(_settings))
             AppLog.Write("Upozorenje: " + warning);
 
-        _icon = new NotifyIcon { Visible = true, Text = AppTitle };
-        UpdateIcon(null, TrayIconMode.Normal);
+        _icon = new NotifyIcon
+        {
+            Visible = true,
+            Text = _paused ? Truncate($"{AppTitle}: pauzirano", 63) : AppTitle
+        };
+        UpdateIcon(null, _paused ? TrayIconMode.Paused : TrayIconMode.Normal);
 
         _countItem = new ToolStripMenuItem("Broj licenci: -") { Enabled = false };
         _statusItem = new ToolStripMenuItem("Provera nije izvršena") { Enabled = false };
+        _errorItem = new ToolStripMenuItem("Greška") { Enabled = false, Visible = false };
         _nextCheckItem = new ToolStripMenuItem("Sledeća provera: -") { Enabled = false, Image = MenuIcons.Glyph("\uE823") };
         _muteStatusItem = new ToolStripMenuItem("Notifikacije utišane") { Enabled = false, Visible = false, Image = MenuIcons.Glyph("\uE74F") };
         _scheduleStatusItem = new ToolStripMenuItem("Simulacija nove licence") { Enabled = false, Visible = false, Image = MenuIcons.Glyph("\uE823") };
@@ -157,8 +169,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _stopScheduleItem
         });
 
-        var openItem = new ToolStripMenuItem("Otvori stranicu licenci") { Image = MenuIcons.Glyph("\uE774") };
-        openItem.Click += (_, _) => OpenUrl(_lastTargetUrl);
+        _openItem = new ToolStripMenuItem("Otvori stranicu licenci")
+        {
+            Image = MenuIcons.Glyph("\uE774"),
+            Enabled = false
+        };
+        _openItem.Click += (_, _) => OpenUrl(_lastTargetUrl);
 
         _historyItem = new ToolStripMenuItem("Notifikacije (0)") { Image = MenuIcons.Glyph("\uE7E7") };
         RebuildHistoryMenu();
@@ -202,6 +218,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var settingsItem = new ToolStripMenuItem("Podešavanja...") { Image = MenuIcons.Glyph("\uE713") };
         settingsItem.Click += (_, _) => OpenSettings();
 
+        var windowsNotificationsItem = new ToolStripMenuItem("Otvori Windows obaveštenja")
+        {
+            Image = MenuIcons.Glyph("\uE7E7")
+        };
+        windowsNotificationsItem.Click += (_, _) => OpenWindowsNotificationSettings();
+
+        var updatesItem = new ToolStripMenuItem("Proveri ažuriranja")
+        {
+            Image = MenuIcons.Glyph("\uE896")
+        };
+        updatesItem.Click += (_, _) => OpenUrl("https://github.com/DusanSl/Notifier/releases/latest");
+
         var openLogItem = new ToolStripMenuItem("Otvori log") { Image = MenuIcons.Glyph("\uE8A5") };
         openLogItem.Click += (_, _) => OpenLog();
 
@@ -211,7 +239,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var exitItem = new ToolStripMenuItem("Izlaz") { Image = MenuIcons.Glyph("\uE8BB") };
         exitItem.Click += (_, _) => ExitApplication();
 
-        _menu = new ContextMenuStrip();
+        _menu = new ContextMenuStrip { ShowItemToolTips = true };
         var titleItem = new ToolStripMenuItem(AppTitle)
         {
             Enabled = false,
@@ -223,6 +251,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             new ToolStripSeparator(),
             _countItem,
             _statusItem,
+            _errorItem,
             _nextCheckItem,
             _muteStatusItem,
             _scheduleStatusItem,
@@ -232,10 +261,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _pauseItem,
             testItem,
             new ToolStripSeparator(),
-            openItem,
+            _openItem,
             _historyItem,
             muteMenu,
             settingsItem,
+            windowsNotificationsItem,
+            updatesItem,
             openLogItem,
             aboutItem,
             new ToolStripSeparator(),
@@ -255,6 +286,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         if (!_settings.NotificationsEnabled)
             ClearWindowsToastHistory();
+
+        ApplyPauseUi();
+        if (_paused)
+        {
+            _statusItem.Text = "Provere pauzirane";
+            UpdateNextCheckText();
+        }
 
         UpdateMuteUi();
         UpdateScheduleUi();
@@ -526,9 +564,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _lastPollFailed = false;
             _hasSuccessfulPoll = true;
             _serverHelpItem.Visible = false;
+            _errorItem.Visible = false;
+            _errorItem.Text = "Greška";
+            _errorItem.ToolTipText = null;
             _lastCount = result.Count;
-            if (!string.IsNullOrWhiteSpace(result.TargetUrl))
-                _lastTargetUrl = result.TargetUrl;
+            _lastTargetUrl = UrlPolicy.TryCreateSafeBrowserUri(result.TargetUrl, out var targetUri)
+                ? targetUri!.AbsoluteUri
+                : string.Empty;
+            UpdateOpenUrlUi();
 
             _countItem.Text = $"Broj licenci: {result.Count}";
             _statusItem.Text = _paused
@@ -540,8 +583,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
             AppLog.Write($"OK count={result.Count} new={result.NewCount}");
 
             var now = DateTimeOffset.Now;
-            if (_muteUntil is { } until && until <= now)
-                _muteUntil = null;
             UpdateMuteUi();
             var muted = _muteUntil is not null;
 
@@ -579,6 +620,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
                     : ": greška"),
                 63);
 
+            var errorText = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                ? "Nepoznata greška."
+                : result.ErrorMessage!;
+            var singleLineError = errorText.Replace('\r', ' ').Replace('\n', ' ');
+            _errorItem.Text = "Greška: " + Truncate(singleLineError, 85);
+            _errorItem.ToolTipText = errorText;
+            _errorItem.Visible = true;
+
             AppLog.Write($"{result.Status} error={result.ErrorMessage}");
         }
     }
@@ -604,7 +653,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void MarkMorningSummaryShown(DateTimeOffset now)
     {
         _morningSummary.MarkShown(now);
-        _stateStore.Save(new AppState { MorningSummaryShownDate = _morningSummary.ShownDate });
+        PersistState();
+    }
+
+    private void PersistState()
+    {
+        _stateStore.Save(new AppState
+        {
+            MorningSummaryShownDate = _morningSummary.ShownDate,
+            Paused = _paused,
+            MuteUntil = _muteUntil
+        });
+    }
+
+    private void UpdateOpenUrlUi()
+    {
+        _openItem.Enabled = UrlPolicy.TryCreateSafeBrowserUri(_lastTargetUrl, out _);
     }
 
     // ---------- Meni akcije ----------
@@ -630,7 +694,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 ? "Test notifikacija: sve radi."
                 : $"Test notifikacija {i}/{count}: sve radi.";
             var tag = "test-" + Guid.NewGuid().ToString("N")[..8];
-            ShowToast(AppTitle, message, _lastTargetUrl, tag);
+            ShowToast(
+                AppTitle,
+                message,
+                _lastTargetUrl,
+                tag,
+                includeActions: false,
+                applyQuietHours: false);
             AppLog.Write($"Test notifikacija {i}/{count}");
 
             if (i < count)
@@ -822,7 +892,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// <summary>
     /// Prava Windows toast notifikacija; ako iz nekog razloga ne uspe, fallback je balloon.
     /// </summary>
-    private bool ShowToast(string title, string message, string targetUrl, string? tag = null)
+    private bool ShowToast(
+        string title,
+        string message,
+        string targetUrl,
+        string? tag = null,
+        bool includeActions = true,
+        bool applyQuietHours = true)
     {
         if (!_settings.NotificationsEnabled)
         {
@@ -830,16 +906,32 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return false;
         }
 
+        var effectiveUrl = UrlPolicy.TryCreateSafeBrowserUri(targetUrl, out var parsedTarget)
+            ? parsedTarget!.AbsoluteUri
+            : _lastTargetUrl;
+
         try
         {
             var builder = new ToastContentBuilder()
                 .AddArgument("action", "open")
-                .AddArgument("url", targetUrl ?? string.Empty)
+                .AddArgument("url", effectiveUrl)
                 .AddText(title)
                 .AddText(message);
 
-            if (!_settings.SoundEnabled)
+            var silent = !_settings.SoundEnabled || (applyQuietHours && IsQuietHoursNow());
+            if (silent)
                 builder.AddAudio(new ToastAudio { Silent = true });
+
+            if (includeActions)
+            {
+                if (UrlPolicy.TryCreateSafeBrowserUri(effectiveUrl, out _))
+                    builder.AddButton(CreateToastButton("Otvori", "open", effectiveUrl));
+                builder.AddButton(CreateToastButton("Utišaj 1h", "mute1h", null));
+                builder.AddButton(CreateToastButton(
+                    _paused ? "Nastavi provere" : "Pauziraj provere",
+                    _paused ? "resume" : "pause",
+                    null));
+            }
 
             if (tag is null)
             {
@@ -862,8 +954,26 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _icon.ShowBalloonTip(8000, title, message, ToolTipIcon.Info);
         }
 
-        AddNotificationToHistory(title, message, string.IsNullOrWhiteSpace(targetUrl) ? _lastTargetUrl : targetUrl);
+        AddNotificationToHistory(title, message, effectiveUrl);
         return true;
+    }
+
+    private bool IsQuietHoursNow()
+    {
+        var settings = _settings;
+        return settings.QuietHoursEnabled &&
+               QuietHoursPolicy.IsQuiet(
+                   DateTimeOffset.Now.TimeOfDay,
+                   settings.QuietHoursStartMinutes,
+                   settings.QuietHoursEndMinutes);
+    }
+
+    private static ToastButton CreateToastButton(string content, string action, string? url)
+    {
+        var args = new ToastArguments().Add("action", action);
+        if (!string.IsNullOrWhiteSpace(url))
+            args.Add("url", url);
+        return new ToastButton(content, args.ToString());
     }
 
     private void ClearWindowsToastHistory()
@@ -926,14 +1036,44 @@ internal sealed class TrayApplicationContext : ApplicationContext
         try
         {
             var args = ToastArguments.Parse(e.Argument);
-            if (args.TryGetValue("url", out string? url) && !string.IsNullOrWhiteSpace(url))
+            var action = args.TryGetValue("action", out string? parsedAction) && !string.IsNullOrWhiteSpace(parsedAction)
+                ? parsedAction!
+                : "open";
+
+            switch (action)
             {
-                AppLog.Write($"Toast kliknut: {url}");
-                OpenUrl(url);
-            }
-            else
-            {
-                OpenUrl(_lastTargetUrl);
+                case "mute1h":
+                    _uiContext.Post(_ =>
+                    {
+                        if (!_exiting)
+                            Mute(TimeSpan.FromHours(1));
+                    }, null);
+                    break;
+                case "pause":
+                    _uiContext.Post(_ =>
+                    {
+                        if (!_exiting && !_paused)
+                            TogglePause();
+                    }, null);
+                    break;
+                case "resume":
+                    _uiContext.Post(_ =>
+                    {
+                        if (!_exiting && _paused)
+                            TogglePause();
+                    }, null);
+                    break;
+                default:
+                    var url = args.TryGetValue("url", out string? argUrl) &&
+                              UrlPolicy.TryCreateSafeBrowserUri(argUrl, out _)
+                        ? argUrl!
+                        : _lastTargetUrl;
+                    if (UrlPolicy.TryCreateSafeBrowserUri(url, out _))
+                    {
+                        AppLog.Write("Toast kliknut: otvaram targetUrl");
+                        OpenUrl(url);
+                    }
+                    break;
             }
         }
         catch (Exception ex)
@@ -945,9 +1085,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void TogglePause()
     {
         _paused = !_paused;
-        _pauseItem.Checked = _paused;
-        _pauseItem.Text = _paused ? "Nastavi provere" : "Pauziraj provere";
-        _pauseItem.Image = MenuIcons.Glyph(_paused ? "\uE768" : "\uE769");
+        ApplyPauseUi();
+        PersistState();
 
         if (_paused)
         {
@@ -969,9 +1108,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    private void ApplyPauseUi()
+    {
+        _pauseItem.Checked = _paused;
+        _pauseItem.Text = _paused ? "Nastavi provere" : "Pauziraj provere";
+        _pauseItem.Image = MenuIcons.Glyph(_paused ? "\uE768" : "\uE769");
+    }
+
     private void Mute(TimeSpan duration)
     {
         _muteUntil = DateTimeOffset.Now + duration;
+        PersistState();
         AppLog.Write($"Notifikacije utišane do {FormatMuteUntil(_muteUntil.Value)}");
         UpdateMuteUi();
     }
@@ -992,6 +1139,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
 
         _muteUntil = null;
+        PersistState();
         AppLog.Write("Notifikacije trajno isključene");
         ClearWindowsToastHistory();
         UpdateMuteUi();
@@ -1012,6 +1160,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_muteUntil is not null)
         {
             _muteUntil = null;
+            PersistState();
             AppLog.Write("Notifikacije ponovo uključene");
             changed = true;
         }
@@ -1028,7 +1177,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             IntervalSeconds = _settings.IntervalSeconds,
             StartWithWindows = _settings.StartWithWindows,
             MorningSummaryEnabled = _settings.MorningSummaryEnabled,
-            NotificationsEnabled = enabled
+            NotificationsEnabled = enabled,
+            SoundEnabled = _settings.SoundEnabled,
+            QuietHoursEnabled = _settings.QuietHoursEnabled,
+            QuietHoursStartMinutes = _settings.QuietHoursStartMinutes,
+            QuietHoursEndMinutes = _settings.QuietHoursEndMinutes
         };
 
         try
@@ -1056,8 +1209,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var permanentlyOff = !_settings.NotificationsEnabled;
         var muted = _muteUntil is { } until && until > now;
 
-        if (!muted)
+        if (!muted && _muteUntil is not null)
+        {
             _muteUntil = null;
+            PersistState();
+        }
 
         if (permanentlyOff)
         {
@@ -1124,7 +1280,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         AppLog.Write(
             $"Podešavanja sačuvana interval={window.Result.IntervalSeconds} " +
             $"autoStart={window.Result.StartWithWindows} morningSummary={window.Result.MorningSummaryEnabled} " +
-            $"notifications={window.Result.NotificationsEnabled} sound={window.Result.SoundEnabled}");
+            $"notifications={window.Result.NotificationsEnabled} sound={window.Result.SoundEnabled} " +
+            $"quietHours={window.Result.QuietHoursEnabled} quietRange={QuietHoursPolicy.FormatRange(window.Result.QuietHoursStartMinutes, window.Result.QuietHoursEndMinutes)}");
 
         foreach (var warning in SettingsStore.GetWarnings(window.Result))
             AppLog.Write("Upozorenje: " + warning);
@@ -1133,6 +1290,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             _hasSuccessfulPoll = false;
             _serverHelpItem.Visible = false;
+            _lastTargetUrl = string.Empty;
+            UpdateOpenUrlUi();
         }
 
         if (!window.Result.NotificationsEnabled)
@@ -1248,16 +1407,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private static void OpenUrl(string url)
     {
-        if (string.IsNullOrWhiteSpace(url))
+        if (!UrlPolicy.TryCreateSafeBrowserUri(url, out var uri))
             return;
 
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return;
-
-        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            return;
-
-        if (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback)
+        if (uri!.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback)
             AppLog.Write($"Upozorenje: otvaram nešifrovan HTTP URL (host: {uri.Host}).");
 
         try
@@ -1267,6 +1420,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch
         {
             // otvaranje browsera nije kritično
+        }
+    }
+
+    private static void OpenWindowsNotificationSettings()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"Ne mogu da otvorim Windows obaveštenja: {ex.Message}");
         }
     }
 

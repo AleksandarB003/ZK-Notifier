@@ -8,4 +8,7 @@ public sealed class AppSettings
     public bool MorningSummaryEnabled { get; set; } = true;
     public bool NotificationsEnabled { get; set; } = true;
     public bool SoundEnabled { get; set; } = true;
+    public bool QuietHoursEnabled { get; set; }
+    public int QuietHoursStartMinutes { get; set; } = 22 * 60;
+    public int QuietHoursEndMinutes { get; set; } = 7 * 60;
 }
