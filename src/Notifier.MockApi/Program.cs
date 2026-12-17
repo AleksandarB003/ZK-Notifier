@@ -27,7 +27,8 @@ app.MapGet("/", () => Results.Ok(new
 app.MapGet("/licence", (LicenceState state) =>
 {
     var snapshot = state.Get();
-    return Results.Content(LicencePage.Build(snapshot), "text/html; charset=utf-8");
+    var refreshSeconds = ClientSettingsReader.GetRefreshIntervalSeconds();
+    return Results.Content(LicencePage.Build(snapshot, refreshSeconds), "text/html; charset=utf-8");
 });
 
 // --- Zajednicki API ugovor (Licence deo) ---

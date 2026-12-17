@@ -6,7 +6,7 @@ namespace Notifier.MockApi;
 /// </summary>
 public static class LicencePage
 {
-    public static string Build(LicenceSnapshot snapshot)
+    public static string Build(LicenceSnapshot snapshot, int refreshSeconds)
     {
         var itemsHtml = snapshot.ItemIds.Count == 0
             ? """<p class="empty">Trenutno nema licenci koje ističu danas.</p>"""
@@ -24,7 +24,7 @@ public static class LicencePage
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <meta http-equiv="refresh" content="60">
+          <meta http-equiv="refresh" content="{{refreshSeconds}}">
           <title>Licence: demo stranica</title>
           <style>
             :root { color-scheme: light; }
@@ -90,6 +90,12 @@ public static class LicencePage
               font-size: 13px;
               line-height: 1.5;
             }
+            .refresh-note {
+              margin: 10px 0 0;
+              color: #64748b;
+              font-size: 13px;
+              line-height: 1.5;
+            }
             code { background: #f1f5f9; padding: 2px 6px; border-radius: 6px; }
           </style>
         </head>
@@ -104,7 +110,11 @@ public static class LicencePage
             <p class="note">
               Ovo je lokalna demo stranica koju služi mock server na <code>GET /licence</code>.
               U pravoj aplikaciji ovo bi bila stranica Licence sa stvarnim podacima.
-              Broj i lista se osvežavaju na 60 sekundi.
+            </p>
+            <p class="refresh-note">
+              Stranica se osvežava svakih <strong>{{refreshSeconds}} s</strong>, koliko je podešeno kao
+              interval provere u Licence Notifier aplikaciji (Podešavanja → Interval provere).
+              Ako podešavanje nije sačuvano, koristi se podrazumevanih 60 s.
             </p>
           </main>
         </body>
