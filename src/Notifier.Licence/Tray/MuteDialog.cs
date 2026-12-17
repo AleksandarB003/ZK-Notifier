@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using Notifier.Licence.Logic;
 using Button = System.Windows.Controls.Button;
+using Label = System.Windows.Controls.Label;
 using MessageBox = System.Windows.MessageBox;
 using TextBox = System.Windows.Controls.TextBox;
 
@@ -12,8 +14,6 @@ namespace Notifier.Licence.Tray;
 /// </summary>
 internal sealed class MuteDialog : Window
 {
-    private const int MaxTotalDays = 365;
-
     private readonly TextBox _daysBox;
     private readonly TextBox _hoursBox;
     private readonly TextBox _minutesBox;
@@ -24,20 +24,22 @@ internal sealed class MuteDialog : Window
     {
         Title = "Utišaj notifikacije: prilagođeno";
         Icon = AppIcon.Load();
-        Width = 460;
-        Height = 235;
+        Width = 480;
+        SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = System.Windows.Media.Brushes.White;
+        Background = System.Windows.SystemColors.WindowBrush;
+        Foreground = System.Windows.SystemColors.ControlTextBrush;
 
-        var grid = new Grid { Margin = new Thickness(16) };
+        var grid = new Grid { Margin = new Thickness(18, 16, 18, 16) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var fields = new StackPanel
         {
-            Orientation = System.Windows.Controls.Orientation.Horizontal
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 10)
         };
         fields.Children.Add(CreateField("Dani", "0", out _daysBox));
         fields.Children.Add(CreateField("Sati", "0", out _hoursBox));
@@ -47,8 +49,8 @@ internal sealed class MuteDialog : Window
 
         var hint = new TextBlock
         {
-            Text = "Dani, sati i minuti se sabiraju. Maksimalno 365 dana.",
-            Foreground = System.Windows.Media.Brushes.SlateGray,
+            Text = $"Dani, sati i minuti se sabiraju. Maksimalno {InputValidation.MaxMuteDays} dana.",
+            Foreground = System.Windows.SystemColors.GrayTextBrush,
             FontSize = 12,
             Margin = new Thickness(0, 0, 0, 12)
         };
@@ -58,8 +60,7 @@ internal sealed class MuteDialog : Window
         var buttons = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
-            VerticalAlignment = System.Windows.VerticalAlignment.Bottom
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right
         };
 
         var saveButton = new Button
@@ -88,67 +89,45 @@ internal sealed class MuteDialog : Window
         grid.Children.Add(buttons);
 
         Content = grid;
+        Loaded += (_, _) =>
+        {
+            _minutesBox.Focus();
+            _minutesBox.SelectAll();
+        };
     }
 
     private static StackPanel CreateField(string label, string defaultValue, out TextBox box)
     {
         var panel = new StackPanel { Width = 130, Margin = new Thickness(0, 0, 10, 0) };
-        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 4) });
         box = new TextBox { Text = defaultValue, Padding = new Thickness(4, 3, 4, 3) };
+        var fieldLabel = new Label
+        {
+            Content = label,
+            Target = box,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        panel.Children.Add(fieldLabel);
         panel.Children.Add(box);
         return panel;
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        if (!TryReadNonNegative(_daysBox, out var days) ||
-            !TryReadNonNegative(_hoursBox, out var hours) ||
-            !TryReadNonNegative(_minutesBox, out var minutes))
+        if (!InputValidation.TryParseMuteDuration(
+                _daysBox.Text,
+                _hoursBox.Text,
+                _minutesBox.Text,
+                out var duration,
+                out var error))
         {
-            ShowWarning("Dani, sati i minuti moraju biti nenegativni celi brojevi.");
-            return;
-        }
-
-        if (hours > 23 || minutes > 59)
-        {
-            ShowWarning("Sati moraju biti između 0 i 23, a minuti između 0 i 59.");
-            return;
-        }
-
-        if (days > MaxTotalDays)
-        {
-            ShowWarning($"Maksimalno trajanje je {MaxTotalDays} dana.");
-            return;
-        }
-
-        var duration = new TimeSpan(days, hours, minutes, 0);
-        if (duration <= TimeSpan.Zero)
-        {
-            ShowWarning("Trajanje mora biti veće od 0.");
-            return;
-        }
-
-        if (duration > TimeSpan.FromDays(MaxTotalDays))
-        {
-            ShowWarning($"Maksimalno trajanje je {MaxTotalDays} dana.");
+            ShowWarning(error!);
             return;
         }
 
         Result = duration;
         DialogResult = true;
         Close();
-    }
-
-    private static bool TryReadNonNegative(TextBox box, out int value)
-    {
-        var text = box.Text.Trim();
-        if (text.Length == 0)
-        {
-            value = 0;
-            return true;
-        }
-
-        return int.TryParse(text, out value) && value >= 0;
     }
 
     private void ShowWarning(string message)

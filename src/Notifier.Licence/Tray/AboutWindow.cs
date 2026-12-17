@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Notifier.Licence.Logic;
 using Button = System.Windows.Controls.Button;
 using Image = System.Windows.Controls.Image;
 
@@ -19,7 +20,8 @@ internal sealed class AboutWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = System.Windows.Media.Brushes.White;
+        Background = System.Windows.SystemColors.WindowBrush;
+        Foreground = System.Windows.SystemColors.ControlTextBrush;
 
         var panel = new StackPanel
         {
@@ -46,8 +48,8 @@ internal sealed class AboutWindow : Window
 
         panel.Children.Add(new TextBlock
         {
-            Text = "Verzija 1.0.0",
-            Foreground = System.Windows.Media.Brushes.SlateGray,
+            Text = $"Verzija {AppVersion.Display}",
+            Foreground = System.Windows.SystemColors.GrayTextBrush,
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             Margin = new Thickness(0, 0, 0, 12)
         });
@@ -63,7 +65,7 @@ internal sealed class AboutWindow : Window
         panel.Children.Add(new TextBlock
         {
             Text = "Autor: Dusan Slankamenac",
-            Foreground = System.Windows.Media.Brushes.SlateGray,
+            Foreground = System.Windows.SystemColors.GrayTextBrush,
             TextAlignment = TextAlignment.Center,
             Margin = new Thickness(0, 0, 0, 4)
         });

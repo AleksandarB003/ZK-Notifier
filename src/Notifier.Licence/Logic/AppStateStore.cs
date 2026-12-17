@@ -10,6 +10,8 @@ namespace Notifier.Licence.Logic;
 public sealed class AppState
 {
     public DateTime? MorningSummaryShownDate { get; set; }
+    public bool Paused { get; set; }
+    public DateTimeOffset? MuteUntil { get; set; }
 }
 
 public sealed class AppStateStore

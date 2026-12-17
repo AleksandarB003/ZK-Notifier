@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.WinUI.Notifications" Version="7.1.2" />
+    <InternalsVisibleTo Include="Notifier.Licence.Tests" />
   </ItemGroup>
 
 </Project>
