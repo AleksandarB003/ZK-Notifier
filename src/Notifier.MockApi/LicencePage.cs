@@ -24,7 +24,7 @@ public static class LicencePage
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <meta http-equiv="refresh" content="5">
+          <meta http-equiv="refresh" content="60">
           <title>Licence: demo stranica</title>
           <style>
             :root { color-scheme: light; }
@@ -104,7 +104,7 @@ public static class LicencePage
             <p class="note">
               Ovo je lokalna demo stranica koju služi mock server na <code>GET /licence</code>.
               U pravoj aplikaciji ovo bi bila stranica Licence sa stvarnim podacima.
-              Broj i lista se osvežavaju na 5 sekundi.
+              Broj i lista se osvežavaju na 60 sekundi.
             </p>
           </main>
         </body>
