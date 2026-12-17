@@ -41,7 +41,7 @@ public sealed class SettingsWindow : Window
     {
         Title = "Licence Notifier: Podešavanja";
         Icon = AppIcon.Load();
-        Width = 590;
+        Width = 640;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -52,7 +52,7 @@ public sealed class SettingsWindow : Window
         _initialQuietEnd = current.QuietHoursEndMinutes;
 
         var grid = new Grid { Margin = new Thickness(18, 16, 18, 16) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(185) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         for (var i = 0; i < 10; i++)
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -82,7 +82,11 @@ public sealed class SettingsWindow : Window
 
         var intervalLabel = new Label
         {
-            Content = "Interval provere (sati, minuta, sekundi):",
+            Content = new TextBlock
+            {
+                Text = "Interval provere (sati, minuta, sekundi):",
+                TextWrapping = TextWrapping.Wrap
+            },
             Target = _hoursBox,
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
             VerticalContentAlignment = System.Windows.VerticalAlignment.Center,
@@ -114,11 +118,13 @@ public sealed class SettingsWindow : Window
             current.QuietHoursEnabled);
         AddWideRow(grid, 6, _quietHoursBox);
 
-        var quietFields = new StackPanel
-        {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            Margin = new Thickness(0, 0, 0, 10)
-        };
+        var quietFields = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        quietFields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        quietFields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        quietFields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        quietFields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        quietFields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
         var quietLabel = new Label
         {
             Content = "Od",
@@ -134,6 +140,8 @@ public sealed class SettingsWindow : Window
             Margin = new Thickness(0, 0, 14, 0)
         };
         quietLabel.Target = _quietStartBox;
+        Grid.SetColumn(quietLabel, 0);
+        Grid.SetColumn(_quietStartBox, 1);
         quietFields.Children.Add(quietLabel);
         quietFields.Children.Add(_quietStartBox);
 
@@ -152,22 +160,26 @@ public sealed class SettingsWindow : Window
             Margin = new Thickness(0, 0, 12, 0)
         };
         quietEndLabel.Target = _quietEndBox;
+        Grid.SetColumn(quietEndLabel, 2);
+        Grid.SetColumn(_quietEndBox, 3);
         quietFields.Children.Add(quietEndLabel);
         quietFields.Children.Add(_quietEndBox);
-        quietFields.Children.Add(new TextBlock
+
+        var quietHint = new TextBlock
         {
             Text = "HH:mm (može preko ponoći)",
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
             Foreground = System.Windows.SystemColors.GrayTextBrush,
-            FontSize = 12
-        });
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        };
+        Grid.SetColumn(quietHint, 4);
+        quietFields.Children.Add(quietHint);
         AddRow(grid, 7, new TextBlock(), quietFields);
 
-        var testPanel = new StackPanel
-        {
-            Orientation = System.Windows.Controls.Orientation.Horizontal,
-            Margin = new Thickness(0, 2, 0, 12)
-        };
+        var testPanel = new Grid { Margin = new Thickness(0, 2, 0, 12) };
+        testPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        testPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _testButton = new Button
         {
             Content = "Proveri vezu",
@@ -179,9 +191,10 @@ public sealed class SettingsWindow : Window
         _testResult = new TextBlock
         {
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
-            TextWrapping = TextWrapping.Wrap,
-            MaxWidth = 360
+            TextWrapping = TextWrapping.Wrap
         };
+        Grid.SetColumn(_testButton, 0);
+        Grid.SetColumn(_testResult, 1);
         testPanel.Children.Add(_testButton);
         testPanel.Children.Add(_testResult);
         Grid.SetRow(testPanel, 8);
@@ -247,7 +260,7 @@ public sealed class SettingsWindow : Window
     {
         return new Label
         {
-            Content = text,
+            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
             Target = target,
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
             VerticalContentAlignment = System.Windows.VerticalAlignment.Center,
