@@ -30,7 +30,7 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Osvežavanje / provera po zahtevu | Meni „Osveži sada“ |
 | Automatski start sa Windows-om | Checkbox u Podešavanjima (podrazumevano uključeno) → `HKCU\...\Run` (bez admin prava) |
 | Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
-| Test notifikacije | Meni „Test notifikacije“ odmah prikaže probni toast |
+| Test notifikacije | Meni „Test notifikacije“ → 1 / 5 / 10 notifikacija ili „Prilagođeno...“ (1-50), šalje Windows toastove |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
 | Boje ikonice | 0 = zelena, 1-9 = plava, 10+ = crvena; greška `!`; pauza `II` |
 | Lokalni log | `%AppData%\LicenceNotifier\logs\licence-notifier.log` + meni „Otvori log“ |
@@ -71,7 +71,8 @@ Notifier.sln
    │     ├─ MenuIcons.cs                 # ikonice za stavke tray menija (Segoe MDL2 Assets)
    │     ├─ AppIcon.cs                   # učitava app.ico za WPF prozore
    │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval (sati/minuta/sekundi), auto-start, jutarnji pregled
-   │     └─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje (dani/sati/minuti)
+   │     ├─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje (dani/sati/minuti)
+   │     └─ TestNotificationDialog.cs    # WPF dijalog za prilagođeni broj test notifikacija (1-50)
    └─ Notifier.MockApi/                  # mock server (ASP.NET Core minimal API)
       ├─ Program.cs                      # endpoint + /dev rute + /licence stranica
       ├─ LicenceState.cs                 # thread-safe stanje u memoriji
@@ -178,7 +179,7 @@ Interval i URL **nisu** deo odgovora servera.
 ### 6.9 Pauza, utišavanje, test, sledeća provera
 - **Pauziraj / Nastavi provere**: checkable stavka menija; pauza zaustavlja automatski polling, ikonica je siva `II`, status „Provere pauzirane“.
 - **Utišaj notifikacije**: 15 min, 30 min, 1, 2, 4, 8 sati ili **Prilagođeno...** (unos dana, sati i minuta odjednom, do 365 dana). Dok je utišano, preskaču se toastovi i jutarnji pregled, ali provere, broj i ikonica rade normalno. U meniju piše „Notifikacije utišane do HH:mm“ (ili `dd.MM. HH:mm` ako je drugi dan).
-- **Test notifikacije**: odmah prikaže probni toast (radi i kad je utišano).
+- **Test notifikacije**: podmeni sa 1 / 5 / 10 notifikacija i „Prilagođeno...“ (1-50). Šalje više Windows toastova redom („Test notifikacija i/N: sve radi.“), svaki sa jedinstvenim Tag-om da svi ostanu u Action Center-u; radi i kad je utišano.
 - **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
 
 ### 6.10 Jutarnji pregled
@@ -253,7 +254,7 @@ dotnet build Notifier.sln
 6. **Promena datuma:** logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha); za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
 7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.
 8. **Auto-start:** *Podešavanja...* → uključi „Pokreni automatski sa Windows-om“ → u Registry Editoru se pojavi `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
-9. **Pauza / test / sledeća provera:** *Pauziraj provere* → ikonica siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije* odmah prikaže toast; *Nastavi provere* odmah radi proveru.
+9. **Pauza / test / sledeća provera:** *Pauziraj provere* → ikonica siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije → 10 notifikacija* prikaže 10 toastova u Action Center-u (log beleži svaki); *Nastavi provere* odmah radi proveru.
 10. **Utišavanje:** *Utišaj notifikacije → 30 minuta* (ili *Prilagođeno...* → npr. 1 dan 2 sata 30 minuta) → u meniju piše „Notifikacije utišane do HH:mm“; novi ID ne pravi toast, ali broj/ikona se ažuriraju; *Uključi notifikacije* vraća toastove.
 11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 5 stavki → plava; 10+ → crvena.
 12. **Jutarnji pregled:** uključi checkbox u Podešavanjima, sačekaj proveru posle 08:00 (ili pomeri sistemski sat) → toast „Danas ističe licenci: N.“ jednom dnevno.

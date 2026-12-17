@@ -100,7 +100,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pauseItem.Click += (_, _) => TogglePause();
 
         var testItem = new ToolStripMenuItem("Test notifikacije") { Image = MenuIcons.Glyph("\uE7E7") };
-        testItem.Click += (_, _) => ShowTestNotification();
+        var test1 = new ToolStripMenuItem("1 notifikacija") { Image = MenuIcons.Glyph("\uE7E7") };
+        test1.Click += async (_, _) => await SendTestNotificationsAsync(1);
+        var test5 = new ToolStripMenuItem("5 notifikacija") { Image = MenuIcons.Glyph("\uE7E7") };
+        test5.Click += async (_, _) => await SendTestNotificationsAsync(5);
+        var test10 = new ToolStripMenuItem("10 notifikacija") { Image = MenuIcons.Glyph("\uE7E7") };
+        test10.Click += async (_, _) => await SendTestNotificationsAsync(10);
+        var testCustom = new ToolStripMenuItem("Prilagođeno...") { Image = MenuIcons.Glyph("\uE70F") };
+        testCustom.Click += (_, _) => OpenTestNotificationDialog();
+        testItem.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            test1,
+            test5,
+            test10,
+            new ToolStripSeparator(),
+            testCustom
+        });
 
         var openItem = new ToolStripMenuItem("Otvori stranicu licenci") { Image = MenuIcons.Glyph("\uE774") };
         openItem.Click += (_, _) => OpenUrl(_lastTargetUrl);
@@ -528,25 +543,57 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     // ---------- Meni akcije ----------
 
-    private void ShowTestNotification()
+    private async Task SendTestNotificationsAsync(int count)
     {
-        ShowToast(AppTitle, "Test notifikacije: sve radi.", _lastTargetUrl);
-        AppLog.Write("Test notifikacije prikazan");
+        AppLog.Write($"Test notifikacije: saljem {count}");
+
+        for (var i = 1; i <= count; i++)
+        {
+            var message = count == 1
+                ? "Test notifikacija: sve radi."
+                : $"Test notifikacija {i}/{count}: sve radi.";
+            var tag = "test-" + Guid.NewGuid().ToString("N")[..8];
+            ShowToast(AppTitle, message, _lastTargetUrl, tag);
+            AppLog.Write($"Test notifikacija {i}/{count}");
+
+            if (i < count)
+                await Task.Delay(300);
+        }
+    }
+
+    private async void OpenTestNotificationDialog()
+    {
+        var dialog = new TestNotificationDialog();
+        if (dialog.ShowDialog() == true && dialog.Count is int count)
+            await SendTestNotificationsAsync(count);
     }
 
     /// <summary>
     /// Prava Windows toast notifikacija; ako iz nekog razloga ne uspe, fallback je balloon.
     /// </summary>
-    private void ShowToast(string title, string message, string targetUrl)
+    private void ShowToast(string title, string message, string targetUrl, string? tag = null)
     {
         try
         {
-            new ToastContentBuilder()
+            var builder = new ToastContentBuilder()
                 .AddArgument("action", "open")
                 .AddArgument("url", targetUrl ?? string.Empty)
                 .AddText(title)
-                .AddText(message)
-                .Show();
+                .AddText(message);
+
+            if (tag is null)
+            {
+                builder.Show();
+            }
+            else
+            {
+                builder.Show(toast =>
+                {
+                    toast.Tag = tag;
+                    toast.Group = "licencetest";
+                });
+            }
+
             AppLog.Write($"Toast prikazan: {message}");
         }
         catch (Exception ex)
