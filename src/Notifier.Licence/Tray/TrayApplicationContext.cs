@@ -33,6 +33,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _nextCheckItem;
     private readonly ToolStripMenuItem _muteStatusItem;
     private readonly ToolStripMenuItem _pauseItem;
+    private readonly ToolStripMenuItem _historyItem;
+    private readonly List<NotificationHistoryEntry> _recentNotifications = new();
     private readonly HttpClient _httpClient;
     private readonly NotificationApiClient _api;
     private readonly SettingsStore _settingsStore;
@@ -120,6 +122,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var openItem = new ToolStripMenuItem("Otvori stranicu licenci") { Image = MenuIcons.Glyph("\uE774") };
         openItem.Click += (_, _) => OpenUrl(_lastTargetUrl);
 
+        _historyItem = new ToolStripMenuItem("Notifikacije (0)") { Image = MenuIcons.Glyph("\uE7E7") };
+        RebuildHistoryMenu();
+
         var muteMenu = new ToolStripMenuItem("Utišaj notifikacije") { Image = MenuIcons.Glyph("\uE74F") };
 
         var mute15m = new ToolStripMenuItem("15 minuta") { Image = MenuIcons.Glyph("\uE823") };
@@ -175,6 +180,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             testItem,
             new ToolStripSeparator(),
             openItem,
+            _historyItem,
             muteMenu,
             settingsItem,
             openLogItem,
@@ -192,6 +198,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // Posle sleep/resume i vraćanja mreže ne čekamo interval, odmah proveravamo.
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+
+        if (!_settings.NotificationsEnabled)
+            ClearWindowsToastHistory();
 
         AppLog.Write("Aplikacija pokrenuta");
         _loopTask = Task.Run(() => PollingLoopAsync(_lifetimeCts.Token));
@@ -545,6 +554,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private async Task SendTestNotificationsAsync(int count)
     {
+        if (!_settings.NotificationsEnabled)
+        {
+            AppLog.Write("Test notifikacije preskočen: notifikacije su isključene");
+            MessageBox.Show(
+                "Notifikacije su isključene u Podešavanjima (Prikazuj notifikacije).",
+                AppTitle,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
         AppLog.Write($"Test notifikacije: saljem {count}");
 
         for (var i = 1; i <= count; i++)
@@ -573,6 +593,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// </summary>
     private void ShowToast(string title, string message, string targetUrl, string? tag = null)
     {
+        if (!_settings.NotificationsEnabled)
+        {
+            AppLog.Write($"Notifikacije su isključene, preskočen toast: {message}");
+            return;
+        }
+
         try
         {
             var builder = new ToastContentBuilder()
@@ -601,7 +627,73 @@ internal sealed class TrayApplicationContext : ApplicationContext
             AppLog.Write($"Toast greska: {ex.Message}");
             _icon.ShowBalloonTip(8000, title, message, ToolTipIcon.Info);
         }
+
+        AddNotificationToHistory(title, message, string.IsNullOrWhiteSpace(targetUrl) ? _lastTargetUrl : targetUrl);
     }
+
+    private void ClearWindowsToastHistory()
+    {
+        try
+        {
+            ToastNotificationManagerCompat.History.Clear();
+            AppLog.Write("Windows notifikacije su obrisane.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"Brisanje Windows notifikacija nije uspelo: {ex.Message}");
+        }
+    }
+
+    private void AddNotificationToHistory(string title, string message, string targetUrl)
+    {
+        _recentNotifications.Insert(0, new NotificationHistoryEntry(DateTimeOffset.Now, title, message, targetUrl));
+        if (_recentNotifications.Count > 50)
+            _recentNotifications.RemoveRange(50, _recentNotifications.Count - 50);
+
+        RebuildHistoryMenu();
+    }
+
+    private void RebuildHistoryMenu()
+    {
+        _historyItem.DropDownItems.Clear();
+        _historyItem.Text = $"Notifikacije ({_recentNotifications.Count})";
+
+        if (_recentNotifications.Count == 0)
+        {
+            _historyItem.DropDownItems.Add(new ToolStripMenuItem("Još nema notifikacija") { Enabled = false });
+            return;
+        }
+
+        foreach (var entry in _recentNotifications)
+        {
+            var text = entry.Message.Length > 70
+                ? entry.Message[..67] + "..."
+                : entry.Message;
+            var item = new ToolStripMenuItem($"{entry.Time:HH:mm:ss}  {text}")
+            {
+                Image = MenuIcons.Glyph("\uE7E7")
+            };
+            var targetUrl = entry.TargetUrl;
+            item.ToolTipText = string.IsNullOrWhiteSpace(entry.TargetUrl) ? null : entry.TargetUrl;
+            item.Click += (_, _) => OpenUrl(string.IsNullOrWhiteSpace(targetUrl) ? _lastTargetUrl : targetUrl);
+            _historyItem.DropDownItems.Add(item);
+        }
+
+        _historyItem.DropDownItems.Add(new ToolStripSeparator());
+        var clearItem = new ToolStripMenuItem("Očisti istoriju") { Image = MenuIcons.Glyph("\uE74D") };
+        clearItem.Click += (_, _) =>
+        {
+            _recentNotifications.Clear();
+            RebuildHistoryMenu();
+        };
+        _historyItem.DropDownItems.Add(clearItem);
+    }
+
+    private sealed record NotificationHistoryEntry(
+        DateTimeOffset Time,
+        string Title,
+        string Message,
+        string TargetUrl);
 
     private void OnToastActivated(ToastNotificationActivatedEventArgsCompat e)
     {
@@ -725,7 +817,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         AppLog.Write(
             $"Podešavanja sačuvana interval={window.Result.IntervalSeconds} " +
-            $"autoStart={window.Result.StartWithWindows} morningSummary={window.Result.MorningSummaryEnabled}");
+            $"autoStart={window.Result.StartWithWindows} morningSummary={window.Result.MorningSummaryEnabled} " +
+            $"notifications={window.Result.NotificationsEnabled}");
+
+        if (!window.Result.NotificationsEnabled)
+            ClearWindowsToastHistory();
 
         RequestImmediateRefresh();
     }

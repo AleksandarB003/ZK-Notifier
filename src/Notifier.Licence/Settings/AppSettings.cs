@@ -6,4 +6,5 @@ public sealed class AppSettings
     public int IntervalSeconds { get; set; } = 60;
     public bool StartWithWindows { get; set; } = true;
     public bool MorningSummaryEnabled { get; set; } = true;
+    public bool NotificationsEnabled { get; set; } = true;
 }

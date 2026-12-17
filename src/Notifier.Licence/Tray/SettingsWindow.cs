@@ -21,6 +21,7 @@ public sealed class SettingsWindow : Window
     private readonly TextBox _secondsBox;
     private readonly CheckBox _autoStartBox;
     private readonly CheckBox _morningSummaryBox;
+    private readonly CheckBox _notificationsBox;
 
     public AppSettings? Result { get; private set; }
 
@@ -29,7 +30,7 @@ public sealed class SettingsWindow : Window
         Title = "Licence Notifier: Podešavanja";
         Icon = AppIcon.Load();
         Width = 520;
-        Height = 390;
+        Height = 430;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.White;
@@ -37,6 +38,7 @@ public sealed class SettingsWindow : Window
         var grid = new Grid { Margin = new Thickness(16) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -109,6 +111,17 @@ public sealed class SettingsWindow : Window
         Grid.SetColumn(_morningSummaryBox, 0);
         Grid.SetColumnSpan(_morningSummaryBox, 2);
 
+        _notificationsBox = new CheckBox
+        {
+            Content = "Prikazuj notifikacije (Windows toast)",
+            IsChecked = current.NotificationsEnabled,
+            VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        Grid.SetRow(_notificationsBox, 4);
+        Grid.SetColumn(_notificationsBox, 0);
+        Grid.SetColumnSpan(_notificationsBox, 2);
+
         var buttons = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -138,7 +151,7 @@ public sealed class SettingsWindow : Window
         buttons.Children.Add(saveButton);
         buttons.Children.Add(cancelButton);
 
-        Grid.SetRow(buttons, 4);
+        Grid.SetRow(buttons, 5);
         Grid.SetColumnSpan(buttons, 2);
         grid.Children.Add(urlLabel);
         grid.Children.Add(_urlBox);
@@ -146,6 +159,7 @@ public sealed class SettingsWindow : Window
         grid.Children.Add(intervalFields);
         grid.Children.Add(_autoStartBox);
         grid.Children.Add(_morningSummaryBox);
+        grid.Children.Add(_notificationsBox);
         grid.Children.Add(buttons);
 
         Content = grid;
@@ -195,7 +209,8 @@ public sealed class SettingsWindow : Window
             BaseUrl = _urlBox.Text.Trim(),
             IntervalSeconds = interval,
             StartWithWindows = _autoStartBox.IsChecked == true,
-            MorningSummaryEnabled = _morningSummaryBox.IsChecked == true
+            MorningSummaryEnabled = _morningSummaryBox.IsChecked == true,
+            NotificationsEnabled = _notificationsBox.IsChecked == true
         };
 
         if (!SettingsStore.TryValidate(candidate, out var errors))

@@ -31,6 +31,8 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Automatski start sa Windows-om | Checkbox u Podešavanjima (podrazumevano uključeno) → `HKCU\...\Run` (bez admin prava) |
 | Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
 | Test notifikacije | Meni „Test notifikacije“ → 1 / 5 / 10 notifikacija ili „Prilagođeno...“ (1-50), šalje Windows toastove |
+| Istorija notifikacija | Meni „Notifikacije (N)“: poslate notifikacije (vreme + tekst), klik otvara `targetUrl`, „Očisti istoriju“ |
+| Potpuno isključivanje notifikacija | Podešavanja: „Prikazuj notifikacije (Windows toast)“ (podrazumevano uključeno); kad je isključeno, nema toastova (ni test), a postojeće Windows notifikacije se brišu iz Action Center-a |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
 | Boje ikonice | 0 = zelena, 1-9 = plava, 10+ = crvena; greška `!`; pauza `II` |
 | Lokalni log | `%AppData%\LicenceNotifier\logs\licence-notifier.log` + meni „Otvori log“ |
@@ -62,7 +64,7 @@ Notifier.sln
    │  ├─ Logging/
    │  │  └─ AppLog.cs                    # lokalni log sa rotacijom na 1 MB
    │  ├─ Settings/
-   │  │  ├─ AppSettings.cs               # BaseUrl, IntervalSeconds, StartWithWindows, MorningSummaryEnabled
+   │  │  ├─ AppSettings.cs               # BaseUrl, IntervalSeconds, StartWithWindows, MorningSummaryEnabled, NotificationsEnabled
    │  │  ├─ SettingsStore.cs             # load/save JSON + validacija
    │  │  └─ AutoStartManager.cs          # HKCU Run key za start sa Windows-om
    │  └─ Tray/
@@ -158,7 +160,7 @@ Invoke-RestMethod -Method Post http://localhost:5170/dev/reset
 - zato radi i scenario `3 → 3` (`#301` otišao, `#302` došao → javlja se `#302`), a iste stavke se ne ponavljaju.
 
 ### 6.5 Notifikacija i klik
-Ako ima novih ID-jeva, prikazuje se prava **Windows toast notifikacija** (`CommunityToolkit.WinUI.Notifications`, vidljiva u Windows Notifications / Action Center): „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik aktivira aplikaciju preko `ToastNotificationManagerCompat.OnActivated`, parsira argumente i otvara `targetUrl` preko `Process.Start` (samo `http`/`https`). Ako toast iz nekog razloga ne uspe, fallback je `NotifyIcon.ShowBalloonTip`.
+Ako ima novih ID-jeva, prikazuje se prava **Windows toast notifikacija** (`CommunityToolkit.WinUI.Notifications`, vidljiva u Windows Notifications / Action Center): „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik aktivira aplikaciju preko `ToastNotificationManagerCompat.OnActivated`, parsira argumente i otvara `targetUrl` preko `Process.Start` (samo `http`/`https`). Ako je u Podešavanjima isključeno „Prikazuj notifikacije“, toast se ne šalje (samo se upiše u log); ako toast iz nekog razloga ne uspe, fallback je `NotifyIcon.ShowBalloonTip`.
 
 ### 6.6 Prelazak datuma
 U ponoć se kriterijum „danas ističe“ promeni, pa bi običan diff prijavio lažne „nove“ stavke. Zato `DateRolloverWatcher` na prelasku dana poziva `ChangeDetector.Reset()`: prva provera novog dana je tiha, bez notifikacije; sve što stvarno dođe kasnije tokom dana se normalno javlja.
@@ -173,6 +175,7 @@ U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje st
 - **URL** servisa i **interval** (unos kroz sate, minute i sekunde; od 5 sekundi do 24 sata; u JSON-u se čuva kao `IntervalSeconds`): čuvaju se u `%AppData%\LicenceNotifier\settings.json`.
 - **Auto-start** (podrazumevano uključeno): checkbox upisuje/briše `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"…\LicenceNotifier.exe"` (bez admin prava). Usklađuje se i na startu aplikacije.
 - **Jutarnji pregled** (podrazumevano uključeno): opciono, može da se isključi u Podešavanjima.
+- **Prikazuj notifikacije (Windows toast)** (podrazumevano uključeno): kad se isključi, nijedna notifikacija se ne šalje u Windows (nove licence, jutarnji pregled, test), a postojeće notifikacije ove aplikacije se brišu iz Action Center-a. Provere, broj i ikonica rade normalno.
 
 Interval i URL **nisu** deo odgovora servera.
 
@@ -180,6 +183,7 @@ Interval i URL **nisu** deo odgovora servera.
 - **Pauziraj / Nastavi provere**: checkable stavka menija; pauza zaustavlja automatski polling, ikonica je siva `II`, status „Provere pauzirane“.
 - **Utišaj notifikacije**: 15 min, 30 min, 1, 2, 4, 8 sati ili **Prilagođeno...** (unos dana, sati i minuta odjednom, do 365 dana). Dok je utišano, preskaču se toastovi i jutarnji pregled, ali provere, broj i ikonica rade normalno. U meniju piše „Notifikacije utišane do HH:mm“ (ili `dd.MM. HH:mm` ako je drugi dan).
 - **Test notifikacije**: podmeni sa 1 / 5 / 10 notifikacija i „Prilagođeno...“ (1-50). Šalje više Windows toastova redom („Test notifikacija i/N: sve radi.“), svaki sa jedinstvenim Tag-om da svi ostanu u Action Center-u; radi i kad je utišano.
+- **Notifikacije (N)**: podmeni u tray meniju sa istorijom poslatih notifikacija (najnovije prve, do 50): vreme, tekst i klik koji otvara `targetUrl`; sadrži i „Očisti istoriju“. Tu se vide i sve test notifikacije, ne samo u Windows Action Center-u.
 - **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
 
 ### 6.10 Jutarnji pregled
@@ -212,7 +216,8 @@ Primer `settings.json`:
   "BaseUrl": "http://localhost:5170",
   "IntervalSeconds": 60,
   "StartWithWindows": true,
-  "MorningSummaryEnabled": true
+  "MorningSummaryEnabled": true,
+  "NotificationsEnabled": true
 }
 ```
 
@@ -254,11 +259,12 @@ dotnet build Notifier.sln
 6. **Promena datuma:** logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha); za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
 7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.
 8. **Auto-start:** *Podešavanja...* → uključi „Pokreni automatski sa Windows-om“ → u Registry Editoru se pojavi `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
-9. **Pauza / test / sledeća provera:** *Pauziraj provere* → ikonica siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije → 10 notifikacija* prikaže 10 toastova u Action Center-u (log beleži svaki); *Nastavi provere* odmah radi proveru.
+9. **Pauza / test / sledeća provera:** *Pauziraj provere* → ikonica siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije → 10 notifikacija* prikaže 10 toastova u Action Center-u i meni „Notifikacije (10)“ ih sve izlista (log beleži svaki); *Nastavi provere* odmah radi proveru.
 10. **Utišavanje:** *Utišaj notifikacije → 30 minuta* (ili *Prilagođeno...* → npr. 1 dan 2 sata 30 minuta) → u meniju piše „Notifikacije utišane do HH:mm“; novi ID ne pravi toast, ali broj/ikona se ažuriraju; *Uključi notifikacije* vraća toastove.
 11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 5 stavki → plava; 10+ → crvena.
 12. **Jutarnji pregled:** uključi checkbox u Podešavanjima, sačekaj proveru posle 08:00 (ili pomeri sistemski sat) → toast „Danas ističe licenci: N.“ jednom dnevno.
 13. **Log:** meni → *Otvori log* → fajl sadrži linije tipa `OK count=1 new=0` ili `ServerUnavailable error=...`.
+14. **Isključivanje notifikacija:** Podešavanja → isključi „Prikazuj notifikacije (Windows toast)“ → postojeće notifikacije nestanu iz Windows Action Center-a; novi ID i *Test notifikacije* ne prikazuju toast (test javi da su isključene), a u logu piše da je toast preskočen. Uključi ponovo → toastovi rade.
 
 ---
 
