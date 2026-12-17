@@ -32,9 +32,9 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
 | Test notifikacije | Meni „Test notifikacije“ odmah prikaže probni toast |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
-| Boje ikonice | 0 = zelena, 1-10 = plava, >10 = crvena; greška `!`; pauza `II` |
+| Boje ikonice | 0 = zelena, 1-9 = plava, 10+ = crvena; greška `!`; pauza `II` |
 | Lokalni log | `%AppData%\LicenceNotifier\logs\licence-notifier.log` + meni „Otvori log“ |
-| Utišaj notifikacije | 15/30 min, 1/2/4/8 sati, „Prilagođeno...“ (minuta/sati) i „Uključi notifikacije“ |
+| Utišaj notifikacije | 15/30 min, 1/2/4/8 sati, „Prilagođeno...“ (dani, sati i minuti odjednom, do 365 dana) i „Uključi notifikacije“ |
 | Jutarnji pregled (opciono) | Checkbox u Podešavanjima; najviše jednom dnevno posle 08:00 |
 
 ---
@@ -68,10 +68,11 @@ Notifier.sln
    │     ├─ TrayApplicationContext.cs    # polling loop, meni, notifikacije, status, sva stanja
    │     ├─ TrayIconFactory.cs           # crta ikonicu (boje po broju, !, II)
    │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval, auto-start, jutarnji pregled
-   │     └─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje
+   │     └─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje (dani/sati/minuti)
    └─ Notifier.MockApi/                  # mock server (ASP.NET Core minimal API)
-      ├─ Program.cs                      # endpoint + /dev rute
+      ├─ Program.cs                      # endpoint + /dev rute + /licence stranica
       ├─ LicenceState.cs                 # thread-safe stanje u memoriji
+      ├─ LicencePage.cs                  # lokalna HTML demo stranica (targetUrl)
       ├─ Properties/launchSettings.json  # http://localhost:5170
       └─ appsettings*.json
 ```
@@ -104,7 +105,9 @@ Kriterijum „danas ističe“ računa server; mock vraća zadati skup, a aplika
 
 ## 5. Mock API i dev rute
 
-Mock podrazumevano vraća `itemIds: [301]`, `targetUrl: https://example.com/licence`.
+Mock podrazumevano vraća `itemIds: [301]` i `targetUrl: http://localhost:5170/licence`.
+Na `GET /licence` mock služi lokalnu demo HTML stranicu (broj licenci, ID-jevi), pa klik na notifikaciju otvara stranicu koja stvarno postoji, umesto `example.com` placeholdera. Stranica se osvežava na istom intervalu koji je podešen u aplikaciji (`IntervalSeconds` iz `%AppData%\LicenceNotifier\settings.json`; ako fajl ne postoji, 60 s), a na dnu stranice piše objašnjenje o tome.
+
 Dev rute (nisu deo ugovora) služe za simulaciju:
 
 ```powershell
@@ -117,7 +120,7 @@ Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/replace?remove
 # ručno postavljanje skupa i targetUrl
 Invoke-RestMethod -Method Post http://localhost:5170/dev/licence/set `
   -ContentType "application/json" `
-  -Body '{"itemIds":[301,302,303],"targetUrl":"https://example.com/licence"}'
+  -Body '{"itemIds":[301,302,303],"targetUrl":"http://localhost:5170/licence"}'
 
 # simulacija nedostupnog servera (endpoint vraća 503)
 Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/availability?available=false"
@@ -171,7 +174,7 @@ Interval i URL **nisu** deo odgovora servera.
 
 ### 6.9 Pauza, utišavanje, test, sledeća provera
 - **Pauziraj / Nastavi provere**: checkable stavka menija; pauza zaustavlja automatski polling, ikonica je siva `II`, status „Provere pauzirane“.
-- **Utišaj notifikacije**: 15 min, 30 min, 1, 2, 4, 8 sati ili **Prilagođeno...** (unos minuta/sati, do 7 dana). Dok je utišano, preskaču se toastovi i jutarnji pregled, ali provere, broj i ikonica rade normalno. U meniju piše „Notifikacije utišane do HH:mm“ (ili `dd.MM. HH:mm` ako je drugi dan).
+- **Utišaj notifikacije**: 15 min, 30 min, 1, 2, 4, 8 sati ili **Prilagođeno...** (unos dana, sati i minuta odjednom, do 365 dana). Dok je utišano, preskaču se toastovi i jutarnji pregled, ali provere, broj i ikonica rade normalno. U meniju piše „Notifikacije utišane do HH:mm“ (ili `dd.MM. HH:mm` ako je drugi dan).
 - **Test notifikacije**: odmah prikaže probni toast (radi i kad je utišano).
 - **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
 
@@ -179,7 +182,7 @@ Interval i URL **nisu** deo odgovora servera.
 Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda.
 
 ### 6.11 Ikonica
-`TrayIconFactory` crta krug sa brojem: **0 = zelena**, **1-10 = plava**, **>10 = crvena**; greška = siva `!`; pauza = siva `II`. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje.
+`TrayIconFactory` crta krug sa brojem: **0 = zelena**, **1-9 = plava**, **10+ = crvena**; greška = siva `!`; pauza = siva `II`. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje.
 
 ### 6.12 Log
 `AppLog` upisuje u `%AppData%\LicenceNotifier\logs\licence-notifier.log` (rotacija na 1 MB, `.old`). Linije sadrže vreme, status, `count`, `new` i error poruku, bez osetljivih podataka. Meni „Otvori log“ otvara fajl.
@@ -240,7 +243,7 @@ dotnet build Notifier.sln
 ## 9. Ručno testiranje
 
 1. Pokreni mock i aplikaciju → u tray-u (strelica pored sata) pojavi se plava ikonica sa `1`; meni kaže „Broj licenci: 1“.
-2. **Nova stavka, isti broj:** `POST /dev/licence/replace?remove=301&add=302` → sačekaj proveru ili *Osveži sada* → toast „Novih licenci… 1 (ukupno 1)“. Klik otvara `targetUrl`. Ponovi *Osveži sada* → nema nove notifikacije.
+2. **Nova stavka, isti broj:** `POST /dev/licence/replace?remove=301&add=302` → sačekaj proveru ili *Osveži sada* → toast „Novih licenci… 1 (ukupno 1)“. Klik otvara `http://localhost:5170/licence` (lokalnu demo stranicu sa brojem i ID-jevima). Ponovi *Osveži sada* → nema nove notifikacije.
 3. **Dodavanje:** `POST /dev/licence/set` sa `{"itemIds":[302,303]}` → toast za 1 novu, broj u tray-u postaje 2.
 4. **Podešavanja:** meni → *Podešavanja...*; nevalidan URL/interval se odbijaju; interval 10 i URL `http://localhost:5999` → ikonica siva `!`, „Server nedostupan“; vrati URL na `http://localhost:5170` → oporavak.
 5. **Server down:** `POST /dev/licence/availability?available=false` → „Server nedostupan“ bez lažnih notifikacija; `?available=true` → nastavlja.
@@ -248,8 +251,8 @@ dotnet build Notifier.sln
 7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.
 8. **Auto-start:** *Podešavanja...* → uključi „Pokreni automatski sa Windows-om“ → u Registry Editoru se pojavi `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
 9. **Pauza / test / sledeća provera:** *Pauziraj provere* → ikonica siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije* odmah prikaže toast; *Nastavi provere* odmah radi proveru.
-10. **Utišavanje:** *Utišaj notifikacije → 30 minuta* (ili *Prilagođeno...* → npr. 2 sata) → u meniju piše „Notifikacije utišane do HH:mm“; novi ID ne pravi toast, ali broj/ikona se ažuriraju; *Uključi notifikacije* vraća toastove.
-11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 1-10 → plava; 11+ → crvena.
+10. **Utišavanje:** *Utišaj notifikacije → 30 minuta* (ili *Prilagođeno...* → npr. 1 dan 2 sata 30 minuta) → u meniju piše „Notifikacije utišane do HH:mm“; novi ID ne pravi toast, ali broj/ikona se ažuriraju; *Uključi notifikacije* vraća toastove.
+11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 5 stavki → plava; 10+ → crvena.
 12. **Jutarnji pregled:** uključi checkbox u Podešavanjima, sačekaj proveru posle 08:00 (ili pomeri sistemski sat) → toast „Danas ističe licenci: N.“ jednom dnevno.
 13. **Log:** meni → *Otvori log* → fajl sadrži linije tipa `OK count=1 new=0` ili `ServerUnavailable error=...`.
 
