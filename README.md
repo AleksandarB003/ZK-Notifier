@@ -199,7 +199,7 @@ Interval i URL **nisu** deo odgovora servera.
 Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda.
 
 ### 6.11 Ikonica
-`TrayIconFactory` crta **zaobljenu pločicu u boji sa velikim belim brojem u centru**: **0 = zelena**, **1-9 = plava**, **10+ = crvena**, a u gornjem levom uglu je mali beli ključ kao znak prepoznavanja. Greška = siva pločica sa `!`; pauza = siva pločica sa `II`. Tako je broj uvek čitljiv, a ikonica se ipak razlikuje od običnih krugova sa brojem. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje; tooltip je „Licence Notifier: N (ističe danas)“, a meni na vrhu ima naslov „Licence Notifier“.
+`TrayIconFactory` crta **zaobljenu pločicu u boji sa belim ključem preko gornjeg dela i velikim belim brojem ispod**: **0 = zelena**, **1-9 = plava**, **10+ = crvena**. Greška = siva pločica sa `!`; pauza = siva pločica sa `II`. Tako su i ključ i broj vidljivi na maloj ikonici, a ikonica se razlikuje od običnih krugova sa brojem. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje; tooltip je „Licence Notifier: N (ističe danas)“, a meni na vrhu ima naslov „Licence Notifier“.
 
 ### 6.12 Log
 `AppLog` upisuje u `%AppData%\LicenceNotifier\logs\licence-notifier.log` (rotacija na 1 MB, `.old`). Linije sadrže vreme, status, `count`, `new` i error poruku, bez osetljivih podataka. Meni „Otvori log“ otvara fajl.

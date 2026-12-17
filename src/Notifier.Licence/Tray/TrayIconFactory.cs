@@ -13,9 +13,9 @@ internal enum TrayIconMode
 }
 
 /// <summary>
-/// Tray ikonica za Licence Notifier: zaobljena pločica u boji sa velikim belim
-/// brojem u centru (0 = zelena, 1-9 = plava, 10+ = crvena) i malim belim
-/// ključem u gornjem levom uglu kao znak prepoznavanja.
+/// Tray ikonica za Licence Notifier: zaobljena pločica u boji sa belim ključem
+/// preko gornjeg dela i velikim belim brojem ispod (0 = zelena, 1-9 = plava,
+/// 10+ = crvena).
 /// Greška = siva pločica sa "!", pauza = siva pločica sa "II".
 /// </summary>
 internal static class TrayIconFactory
@@ -57,7 +57,7 @@ internal static class TrayIconFactory
                 };
 
                 DrawBase(g, background);
-                DrawSmallKey(g);
+                DrawKey(g);
 
                 if (count is int value)
                     DrawNumber(g, value);
@@ -96,25 +96,25 @@ internal static class TrayIconFactory
     }
 
     /// <summary>
-    /// Mali beli ključ u gornjem levom uglu, da se ikonica razlikuje od drugih
-    /// aplikacija koje samo prikazuju broj.
+    /// Beli ključ preko gornjeg dela pločice, da se ikonica jasno razlikuje
+    /// od drugih aplikacija koje samo prikazuju broj.
     /// </summary>
-    private static void DrawSmallKey(Graphics g)
+    private static void DrawKey(Graphics g)
     {
-        using var pen = new Pen(Color.FromArgb(235, 255, 255, 255), 1.5f)
+        using var pen = new Pen(Color.White, 2.1f)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round,
             LineJoin = LineJoin.Round
         };
 
-        // Glava ključa
-        g.DrawEllipse(pen, 3.6f, 3.6f, 4.4f, 4.4f);
-        // Vrat
-        g.DrawLine(pen, 8f, 5.8f, 13.6f, 5.8f);
+        // Glava ključa (prsten)
+        g.DrawEllipse(pen, 4.6f, 4.2f, 7.4f, 7.4f);
+        // Vrat ključa
+        g.DrawLine(pen, 11.8f, 7.9f, 25.5f, 7.9f);
         // Zupci
-        g.DrawLine(pen, 10.6f, 5.8f, 10.6f, 8.6f);
-        g.DrawLine(pen, 12.6f, 5.8f, 12.6f, 8.2f);
+        g.DrawLine(pen, 18.8f, 7.9f, 18.8f, 11.8f);
+        g.DrawLine(pen, 23.2f, 7.9f, 23.2f, 11.2f);
     }
 
     private static void DrawNumber(Graphics g, int count)
@@ -122,9 +122,9 @@ internal static class TrayIconFactory
         var text = count > 99 ? "99+" : count.ToString();
         var fontSize = text.Length switch
         {
-            <= 1 => 19f,
-            2 => 15f,
-            _ => 10f
+            <= 1 => 17f,
+            2 => 13.5f,
+            _ => 9f
         };
 
         using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -137,7 +137,7 @@ internal static class TrayIconFactory
             text,
             font,
             Brushes.White,
-            new RectangleF(3, 6, 29, 26),
+            new RectangleF(2, 12, 28, 18),
             format);
     }
 
