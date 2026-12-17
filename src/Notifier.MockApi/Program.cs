@@ -10,7 +10,8 @@ app.MapGet("/", () => Results.Ok(new
     name = "Licence Mock API",
     endpoints = new[]
     {
-        "GET /api/notifications/licence"
+        "GET /api/notifications/licence",
+        "GET /licence                        (lokalna demo HTML stranica za targetUrl)"
     },
     dev = new[]
     {
@@ -21,6 +22,13 @@ app.MapGet("/", () => Results.Ok(new
         "POST /dev/reset"
     }
 }));
+
+// --- Lokalna demo stranica koju otvara klik na notifikaciju (targetUrl) ---
+app.MapGet("/licence", (LicenceState state) =>
+{
+    var snapshot = state.Get();
+    return Results.Content(LicencePage.Build(snapshot), "text/html; charset=utf-8");
+});
 
 // --- Zajednicki API ugovor (Licence deo) ---
 app.MapGet("/api/notifications/licence", (LicenceState state) =>

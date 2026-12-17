@@ -15,9 +15,11 @@ public sealed record LicenceSnapshot(bool Available, IReadOnlyList<long> ItemIds
 /// </summary>
 public sealed class LicenceState
 {
+    public const string DefaultTargetUrl = "http://localhost:5170/licence";
+
     private readonly object _sync = new();
     private List<long> _itemIds = new() { 301 };
-    private string _targetUrl = "https://example.com/licence";
+    private string _targetUrl = DefaultTargetUrl;
     private bool _available = true;
 
     public void Reset()
@@ -25,7 +27,7 @@ public sealed class LicenceState
         lock (_sync)
         {
             _itemIds = new List<long> { 301 };
-            _targetUrl = "https://example.com/licence";
+            _targetUrl = DefaultTargetUrl;
             _available = true;
         }
     }
