@@ -185,8 +185,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         exitItem.Click += (_, _) => ExitApplication();
 
         _menu = new ContextMenuStrip();
+        var titleItem = new ToolStripMenuItem(AppTitle)
+        {
+            Enabled = false,
+            Font = new Font(_menu.Font, FontStyle.Bold)
+        };
         _menu.Items.AddRange(new ToolStripItem[]
         {
+            titleItem,
+            new ToolStripSeparator(),
             _countItem,
             _statusItem,
             _nextCheckItem,
@@ -494,7 +501,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 ? $"Pauzirano · poslednja provera: {result.CheckedAt:HH:mm:ss}"
                 : $"Poslednja provera: {result.CheckedAt:HH:mm:ss}";
             UpdateIconCurrent();
-            _icon.Text = Truncate($"{AppTitle}: {result.Count}", 63);
+            _icon.Text = Truncate($"{AppTitle}: {result.Count} (ističe danas)", 63);
 
             AppLog.Write($"OK count={result.Count} new={result.NewCount}");
 
@@ -886,6 +893,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_paused)
         {
             _statusItem.Text = "Provere pauzirane";
+            _icon.Text = Truncate($"{AppTitle}: pauzirano", 63);
             AppLog.Write("Provere pauzirane");
             UpdateIconCurrent();
             UpdateNextCheckText();
@@ -893,6 +901,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         else
         {
+            _icon.Text = _lastCount is int count
+                ? Truncate($"{AppTitle}: {count} (ističe danas)", 63)
+                : Truncate($"{AppTitle}: provera...", 63);
             AppLog.Write("Provere nastavljene");
             UpdateIconCurrent();
             RequestImmediateRefresh();
