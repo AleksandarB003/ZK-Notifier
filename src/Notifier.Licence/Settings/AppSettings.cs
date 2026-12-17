@@ -7,4 +7,5 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; } = true;
     public bool MorningSummaryEnabled { get; set; } = true;
     public bool NotificationsEnabled { get; set; } = true;
+    public bool SoundEnabled { get; set; } = true;
 }

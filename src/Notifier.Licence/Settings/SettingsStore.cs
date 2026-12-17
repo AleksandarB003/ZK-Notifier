@@ -32,6 +32,8 @@ public sealed class SettingsStore
         "LicenceNotifier",
         "settings.json");
 
+    public string FilePath => _filePath;
+
     public AppSettings Load()
     {
         try
@@ -56,7 +58,10 @@ public sealed class SettingsStore
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        File.WriteAllText(_filePath, JsonSerializer.Serialize(settings, JsonOptions));
+        var tempPath = _filePath + ".tmp";
+        var json = JsonSerializer.Serialize(settings, JsonOptions);
+        File.WriteAllText(tempPath, json);
+        File.Move(tempPath, _filePath, overwrite: true);
     }
 
     public static bool TryValidate(AppSettings settings, out List<string> errors)
@@ -83,6 +88,25 @@ public sealed class SettingsStore
         return errors.Count == 0;
     }
 
+    /// <summary>
+    /// Upozorenja koja ne blokiraju čuvanje podešavanja (npr. HTTP ka spoljnom serveru).
+    /// </summary>
+    public static List<string> GetWarnings(AppSettings settings)
+    {
+        var warnings = new List<string>();
+
+        if (settings is not null &&
+            Uri.TryCreate(settings.BaseUrl?.Trim(), UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttp &&
+            !uri.IsLoopback)
+        {
+            warnings.Add(
+                "Adresa servisa koristi HTTP (nije šifrovana). Preporučuje se HTTPS, osim za lokalni razvoj (localhost).");
+        }
+
+        return warnings;
+    }
+
     public static AppSettings Normalize(AppSettings settings)
     {
         return new AppSettings
@@ -91,7 +115,8 @@ public sealed class SettingsStore
             IntervalSeconds = settings.IntervalSeconds,
             StartWithWindows = settings.StartWithWindows,
             MorningSummaryEnabled = settings.MorningSummaryEnabled,
-            NotificationsEnabled = settings.NotificationsEnabled
+            NotificationsEnabled = settings.NotificationsEnabled,
+            SoundEnabled = settings.SoundEnabled
         };
     }
 }

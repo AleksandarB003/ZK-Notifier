@@ -32,7 +32,11 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
 | Test notifikacije | Meni „Test notifikacije“ → 1 / 5 / 10 notifikacija ili „Prilagođeno...“ (1-50), šalje Windows toastove |
 | Zakazana nova licenca (test) | Meni „Test notifikacije → Više...“: posle X minuta i Y sekundi doda novu licencu u mock (opciono ponavljanje); „Zaustavi zakazano“ prekida |
-| Istorija notifikacija | Meni „Notifikacije (N)“: poslate notifikacije (vreme + tekst), klik otvara `targetUrl`, „Očisti istoriju“ |
+| Istorija notifikacija | Meni „Notifikacije (N)“: poslate notifikacije (vreme + tekst), klik otvara `targetUrl`, „Očisti istoriju“; čuva se u `history.json` (do 50) |
+| Zvuk notifikacija | Podešavanja: „Zvuk notifikacija (Windows toast)“ (podrazumevano uključeno); isključeno = tihi toast |
+| Upozorenje za HTTP | Podešavanja: ako `BaseUrl` nije localhost i koristi `http://`, prikazuje se upozorenje (može da se sačuva ipak) |
+| Onboarding bez servera | Ako nijedna provera još nije uspela, u meniju se pojavi „Server nedostupan: otvori Podešavanja...“ |
+| O aplikaciji | Meni „O aplikaciji...“: naziv, verzija 1.0.0, autor, opis |
 | Potpuno isključivanje notifikacija | Podešavanja: „Prikazuj notifikacije (Windows toast)“ ili u meniju „Utišaj notifikacije“ → „Isključi notifikacije (trajno)“; kad je isključeno, nema toastova (ni test), a postojeće Windows notifikacije se brišu iz Action Center-a |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
 | Boje ikonice | 0 = zelena, 1-9 = narandžasta, 10+ = crvena; greška `!`; pauza `II` |
@@ -48,11 +52,16 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 Notifier.sln
 ├─ Directory.Build.props                 # zajednički build property-ji (Nullable, ImplicitUsings...)
 ├─ README.md
-├─ .github/CODEOWNERS
+├─ .github/
+│  ├─ CODEOWNERS
+│  └─ workflows/
+│     ├─ ci.yml                         # build + test na push/PR
+│     └─ release.yml                    # na tag v*: publish single-file exe i GitHub Release
+├─ tests/Notifier.Licence.Tests/        # xUnit testovi (Licence logika + Licence mock)
 └─ src/
    ├─ Notifier.Licence/                  # Windows tray aplikacija (WPF + NotifyIcon)
    │  ├─ Assets/app.ico                  # ikonica aplikacije (exe, taskbar, prozori)
-   │  ├─ Program.cs                      # ulaz, single-instance mutex, pokretanje tray loop-a
+   │  ├─ Program.cs                      # ulaz, globalni exception log, single-instance mutex, tray loop
    │  ├─ Models/
    │  │  ├─ NotificationPayload.cs       # JSON model: count, itemIds, targetUrl
    │  │  └─ PollResult.cs                # rezultat provere (Ok / ServerUnavailable / Error)
@@ -61,22 +70,25 @@ Notifier.sln
    │  │  └─ NotificationApiException.cs  # greška sa HTTP statusom
    │  ├─ Logic/
    │  │  ├─ ChangeDetector.cs            # HashSet diff nad itemIds; baseline; Reset()
-   │  │  └─ DateRolloverWatcher.cs       # detekcija prelaska na novi dan
+   │  │  ├─ DateRolloverWatcher.cs       # detekcija prelaska na novi dan
+   │  │  ├─ MorningSummaryPolicy.cs      # pravilo za jutarnji pregled (posle 08:00, jednom dnevno)
+   │  │  └─ NotificationHistory.cs       # istorija notifikacija (max 50) + JSON perzistencija
    │  ├─ Logging/
    │  │  └─ AppLog.cs                    # lokalni log sa rotacijom na 1 MB
    │  ├─ Settings/
-   │  │  ├─ AppSettings.cs               # BaseUrl, IntervalSeconds, StartWithWindows, MorningSummaryEnabled, NotificationsEnabled
-   │  │  ├─ SettingsStore.cs             # load/save JSON + validacija
+   │  │  ├─ AppSettings.cs               # BaseUrl, IntervalSeconds, StartWithWindows, MorningSummaryEnabled, NotificationsEnabled, SoundEnabled
+   │  │  ├─ SettingsStore.cs             # load/save JSON (atomski upis) + validacija + HTTP upozorenja
    │  │  └─ AutoStartManager.cs          # HKCU Run key za start sa Windows-om
    │  └─ Tray/
    │     ├─ TrayApplicationContext.cs    # polling loop, meni, Windows toast notifikacije, status
-   │     ├─ TrayIconFactory.cs           # crta tray ikonicu (boje po broju, !, II)
+   │     ├─ TrayIconFactory.cs           # crta tray ikonicu (ključ + broj, boje po broju, !, II)
    │     ├─ MenuIcons.cs                 # ikonice za stavke tray menija (Segoe MDL2 Assets)
    │     ├─ AppIcon.cs                   # učitava app.ico za WPF prozore
-   │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval (sati/minuta/sekundi), auto-start, jutarnji pregled
+   │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval, auto-start, notifikacije, zvuk
    │     ├─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje (dani/sati/minuti)
    │     ├─ TestNotificationDialog.cs    # WPF dijalog za prilagođeni broj test notifikacija (1-50)
-   │     └─ ScheduleLicenceDialog.cs     # WPF dijalog za zakazanu novu licencu (minuti/sekundi, ponavljanje)
+   │     ├─ ScheduleLicenceDialog.cs     # WPF dijalog za zakazanu novu licencu (minuti/sekundi, ponavljanje)
+   │     └─ AboutWindow.cs               # "O aplikaciji" dijalog
    └─ Notifier.MockApi/                  # mock server (ASP.NET Core minimal API)
       ├─ Program.cs                      # endpoint + /dev rute + /licence stranica
       ├─ LicenceState.cs                 # thread-safe stanje u memoriji
@@ -183,6 +195,8 @@ U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje st
 - **Auto-start** (podrazumevano uključeno): checkbox upisuje/briše `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"…\LicenceNotifier.exe"` (bez admin prava). Usklađuje se i na startu aplikacije.
 - **Jutarnji pregled** (podrazumevano uključeno): opciono, može da se isključi u Podešavanjima.
 - **Prikazuj notifikacije (Windows toast)** (podrazumevano uključeno): kad se isključi, nijedna notifikacija se ne šalje u Windows (nove licence, jutarnji pregled, test), a postojeće notifikacije ove aplikacije se brišu iz Action Center-a. Provere, broj i ikonica rade normalno.
+- **Zvuk notifikacija (Windows toast)** (podrazumevano uključeno): kad se isključi, toast se šalje kao tih (`ToastAudio.Silent = true`).
+- **Upozorenje za HTTP**: ako je `BaseUrl` `http://` ka ne-lokalnom hostu, pri čuvanju podešavanja izlazi upozorenje (može da se nastavi); isto se beleži u logu, kao i kod otvaranja takvog `targetUrl`-a.
 - **Isključi notifikacije (trajno)** u podmeniju „Utišaj notifikacije“: ista stvar kao checkbox u Podešavanjima (menja `NotificationsEnabled` u `settings.json`, briše Windows notifikacije); **Uključi notifikacije (trajno)** ih vraća (i skida privremeno utišavanje). Dok su trajno isključene, u meniju piše „Notifikacije trajno isključene“.
 
 Interval i URL **nisu** deo odgovora servera.
@@ -191,12 +205,12 @@ Interval i URL **nisu** deo odgovora servera.
 - **Pauziraj / Nastavi provere**: checkable stavka menija; pauza zaustavlja automatski polling, ikonica je siva `II`, status „Provere pauzirane“.
 - **Utišaj notifikacije**: 15 min, 30 min, 1, 2, 4, 8 sati ili **Prilagođeno...** (unos dana, sati i minuta odjednom, do 365 dana). Dok je utišano, preskaču se toastovi i jutarnji pregled, ali provere, broj i ikonica rade normalno. U meniju piše „Notifikacije utišane do HH:mm“ (ili `dd.MM. HH:mm` ako je drugi dan).
 - **Test notifikacije**: podmeni sa 1 / 5 / 10 notifikacija, „Prilagođeno...“ (1-50), „Više...“ i „Zaustavi zakazano“. Prve stavke šalju više Windows toastova redom („Test notifikacija i/N: sve radi.“), svaki sa jedinstvenim Tag-om da svi ostanu u Action Center-u; radi i kad je utišano.
-- **Više... (zakazana nova licenca)**: dijalog sa poljima Minuta i Sekundi i opcijom „Ponavljaj“. Kad istekne vreme, aplikacija pozove mock `POST /dev/licence/add` (samo ako je `BaseUrl` localhost), odmah uradi proveru i prikaže pravi toast „Novih licenci… 1“. Dok je zakazano, u meniju stoji status „Nova licenca zakazana za HH:mm:ss“ ili „Nova licenca: ponavlja se svakih …“, a „Zaustavi zakazano“ prekida i jednokratno i ponavljanje.
-- **Notifikacije (N)**: podmeni u tray meniju sa istorijom poslatih notifikacija (najnovije prve, do 50): vreme, tekst i klik koji otvara `targetUrl`; sadrži i „Očisti istoriju“. Tu se vide i sve test notifikacije, ne samo u Windows Action Center-u.
+- **Više... (zakazana nova licenca)**: dijalog sa poljima Minuta i Sekundi i opcijom „Ponavljaj“. Kad istekne vreme, aplikacija pozove mock `POST /dev/licence/add` (samo ako je `BaseUrl` localhost), odmah uradi proveru i prikaže pravi toast „Novih licenci… 1“. Dok je zakazano, u meniju stoji status sa odbrojavanjem („Nova licenca za 00:42“) ili „Nova licenca: ponavlja se svakih …“, a „Zaustavi zakazano“ prekida i jednokratno i ponavljanje.
+- **Notifikacije (N)**: podmeni u tray meniju sa istorijom poslatih notifikacija (najnovije prve, do 50): vreme, tekst i klik koji otvara `targetUrl`; sadrži i „Očisti istoriju“. Istorija se čuva u `%AppData%\LicenceNotifier\history.json` i preživljava restart. Tu se vide i sve test notifikacije, ne samo u Windows Action Center-u.
 - **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
 
 ### 6.10 Jutarnji pregled
-Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda.
+Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda. Dan se označava kao „prikazan“ samo ako je toast zaista poslat (ne i kad su notifikacije isključene/utišane).
 
 ### 6.11 Ikonica
 `TrayIconFactory` crta **zaobljenu pločicu u boji sa belim ključem preko gornjeg dela i velikim belim brojem ispod**: **0 = zelena**, **1-9 = narandžasta**, **10+ = crvena**. Greška = siva pločica sa `!`; pauza = siva pločica sa `II`. Tako su i ključ i broj vidljivi na maloj ikonici, a ikonica se razlikuje od običnih krugova sa brojem. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje; tooltip je „Licence Notifier: N (ističe danas)“, a meni na vrhu ima naslov „Licence Notifier“.
@@ -213,6 +227,7 @@ Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00
 
 ```
 %AppData%\LicenceNotifier\settings.json   # podešavanja
+%AppData%\LicenceNotifier\history.json    # istorija notifikacija (poslednjih 50)
 %AppData%\LicenceNotifier\logs\licence-notifier.log      # log
 %AppData%\LicenceNotifier\logs\licence-notifier.log.old  # rotirani log
 HKCU\Software\Microsoft\Windows\CurrentVersion\Run\LicenceNotifier  # samo ako je auto-start uključen
@@ -226,7 +241,8 @@ Primer `settings.json`:
   "IntervalSeconds": 60,
   "StartWithWindows": true,
   "MorningSummaryEnabled": true,
-  "NotificationsEnabled": true
+  "NotificationsEnabled": true,
+  "SoundEnabled": true
 }
 ```
 
@@ -250,11 +266,14 @@ Ili direktno izgrađen `.exe` (bez konzole):
 src\Notifier.Licence\bin\Debug\net8.0-windows10.0.19041.0\LicenceNotifier.exe
 ```
 
-Build:
+Build i testovi:
 
 ```powershell
 dotnet build Notifier.sln
+dotnet test tests\Notifier.Licence.Tests\Notifier.Licence.Tests.csproj
 ```
+
+Testovi pokrivaju `ChangeDetector`, `DateRolloverWatcher`, `MorningSummaryPolicy`, `NotificationHistory`, `SettingsStore`, `NotificationApiClient` i Licence deo `MockApi`-ja (`LicenceState`, `LicencePage`).
 
 ### Release: jedan `.exe` za deljenje
 
@@ -296,6 +315,8 @@ Rezultat je jedan fajl: `publish\win-x64\LicenceNotifier.exe` (`publish/` je u `
 13. **Log:** meni → *Otvori log* → fajl sadrži linije tipa `OK count=1 new=0` ili `ServerUnavailable error=...`.
 14. **Isključivanje notifikacija:** u meniju *Utišaj notifikacije → Isključi notifikacije (trajno)* (ili u Podešavanjima isključi „Prikazuj notifikacije (Windows toast)“) → postojeće notifikacije nestanu iz Windows Action Center-a, u meniju piše „Notifikacije trajno isključene“; novi ID i *Test notifikacije* ne prikazuju toast (test javi da su isključene), a u logu piše da je toast preskočen. *Uključi notifikacije (trajno)* ih vraća.
 15. **Zakazana nova licenca:** *Test notifikacije → Više...* → npr. 0 minuta, 10 sekundi → posle 10 s mock dobije novu licencu, aplikacija odmah prikaže toast „Novih licenci… 1“ i broj u tray-u se poveća. Sa uključenim „Ponavljaj“ ponavlja se; *Test notifikacije → Zaustavi zakazano* prekida.
+16. **Zvuk / upozorenje / onboarding / o aplikaciji:** u Podešavanjima isključi „Zvuk notifikacija“ → toast je tih; upiši `http://example.com` kao URL → pri čuvanju izlazi upozorenje (može da se nastavi); ako nijedna provera nije uspela, u meniju se pojavi „Server nedostupan: otvori Podešavanja...“; *O aplikaciji...* prikazuje naziv, verziju i autora.
+17. **Istorija posle restarta:** pošalji test notifikaciju, izađi i ponovo pokreni aplikaciju → *Notifikacije (N)* i dalje sadrži prethodne stavke (`history.json`).
 
 ---
 
@@ -303,7 +324,10 @@ Rezultat je jedan fajl: `publish\win-x64\LicenceNotifier.exe` (`publish/` je u `
 
 - `main`: stabilna grana.
 - `dusan-dev`: razvojna grana sa commitovima; izmene ulaze u `main` kroz Pull Request.
-- `.github/CODEOWNERS` pokriva `src/Notifier.Licence/` i `src/Notifier.MockApi/`.
+- `.github/CODEOWNERS` pokriva `src/Notifier.Licence/`, `src/Notifier.MockApi/` i testove.
+- `.github/workflows/ci.yml`: na push/PR radi `dotnet build` + `dotnet test`.
+- `.github/workflows/release.yml`: na push tag-a `v*` (npr. `v1.0.0`) pokrene testove, publikuje self-contained single-file `LicenceNotifier.exe` i napravi GitHub Release sa tim fajlom.
+- Ručni release nije potreban: dovoljno je `git tag v1.0.0` i `git push origin v1.0.0`.
 
 ---
 
@@ -311,6 +335,6 @@ Rezultat je jedan fajl: `publish\win-x64\LicenceNotifier.exe` (`publish/` je u `
 
 - MiniBiz i ZK Notifier nisu deo ovog repoa; kolege ih rade u svojim delovima; API ugovor za njih je isti, sa svojim endpointima (`/api/notifications/minibiz`, `/api/notifications/zk`).
 - Mock trenutno implementira samo `/api/notifications/licence`.
-- Nema poseban test projekat; logika je proverena kroz build i ručne scenarije iz sekcije 9.
-- `http` je dozvoljen pored `https` (zbog lokalnog mock-a).
-- Jutarnji pregled se pamti po sesiji (ne upisuje se u settings); pauza i utišavanje važe do izlaska iz aplikacije.
+- Test projekat `tests/Notifier.Licence.Tests` pokriva Licence logiku i Licence mock; UI dijalog i same Windows toast notifikacije se proveravaju ručno (sekcija 9).
+- `http` je dozvoljen pored `https` (zbog lokalnog mock-a), ali za ne-lokalni host se prikazuje upozorenje.
+- Jutarnji pregled se pamti po sesiji (ne upisuje se u settings); pauza i utišavanje važe do izlaska iz aplikacije; istorija notifikacija se čuva u `history.json`.

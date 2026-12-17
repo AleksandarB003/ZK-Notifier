@@ -25,9 +25,10 @@ public sealed class ChangeDetector
         }
 
         var newIds = new List<long>();
+        var seenNew = new HashSet<long>();
         foreach (var id in currentIds)
         {
-            if (!_previousIds.Contains(id) && !newIds.Contains(id))
+            if (!_previousIds.Contains(id) && seenNew.Add(id))
                 newIds.Add(id);
         }
 

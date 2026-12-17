@@ -1,3 +1,4 @@
+using Notifier.Licence.Logging;
 using Notifier.Licence.Tray;
 
 namespace Notifier.Licence;
@@ -7,6 +8,12 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        System.Windows.Forms.Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        System.Windows.Forms.Application.ThreadException += (_, e) =>
+            AppLog.Write($"Neobradjena UI greska: {e.Exception}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            AppLog.Write($"Neobradjena greska: {e.ExceptionObject}");
+
         using var mutex = new Mutex(true, "Local\\LicenceNotifier", out var createdNew);
         if (!createdNew)
         {

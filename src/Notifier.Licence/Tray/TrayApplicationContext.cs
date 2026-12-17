@@ -38,12 +38,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _enableNotificationsItem;
     private readonly ToolStripMenuItem _scheduleStatusItem;
     private readonly ToolStripMenuItem _stopScheduleItem;
-    private readonly List<NotificationHistoryEntry> _recentNotifications = new();
+    private readonly ToolStripMenuItem _serverHelpItem;
+    private readonly NotificationHistory _history;
     private readonly HttpClient _httpClient;
     private readonly NotificationApiClient _api;
     private readonly SettingsStore _settingsStore;
     private readonly ChangeDetector _detector = new();
     private readonly DateRolloverWatcher _rollover;
+    private readonly MorningSummaryPolicy _morningSummary = new(MorningSummaryStart);
+    private readonly System.Windows.Forms.Timer _scheduleTimer;
     private readonly SynchronizationContext _uiContext;
     private readonly SemaphoreSlim _pollLock = new(1, 1);
     private readonly CancellationTokenSource _lifetimeCts = new();
@@ -64,9 +67,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private bool _lastPollFailed;
     private DateTimeOffset? _muteUntil;
     private DateTimeOffset? _nextCheckAt;
-    private DateTime? _morningSummaryShownDate;
     private CancellationTokenSource? _scheduleCts;
     private string _scheduleLabel = string.Empty;
+    private TimeSpan _scheduleDelay;
+    private bool _scheduleRepeat;
+    private DateTimeOffset _scheduleEndAt;
+    private bool _hasSuccessfulPoll;
     private bool _exiting;
     private bool _disposed;
 
@@ -92,6 +98,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         _api = new NotificationApiClient(_httpClient);
         _rollover = new DateRolloverWatcher(() => DateTimeOffset.Now);
+        _history = new NotificationHistory(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "LicenceNotifier",
+            "history.json"));
+        _scheduleTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _scheduleTimer.Tick += (_, _) => UpdateScheduleLabel();
+
+        foreach (var warning in SettingsStore.GetWarnings(_settings))
+            AppLog.Write("Upozorenje: " + warning);
 
         _icon = new NotifyIcon { Visible = true, Text = AppTitle };
         UpdateIcon(null, TrayIconMode.Normal);
@@ -101,6 +116,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _nextCheckItem = new ToolStripMenuItem("Sledeća provera: -") { Enabled = false, Image = MenuIcons.Glyph("\uE823") };
         _muteStatusItem = new ToolStripMenuItem("Notifikacije utišane") { Enabled = false, Visible = false, Image = MenuIcons.Glyph("\uE74F") };
         _scheduleStatusItem = new ToolStripMenuItem("Simulacija nove licence") { Enabled = false, Visible = false, Image = MenuIcons.Glyph("\uE823") };
+        _serverHelpItem = new ToolStripMenuItem("Server nedostupan: otvori Podešavanja...")
+        {
+            Visible = false,
+            Image = MenuIcons.Glyph("\uE713")
+        };
+        _serverHelpItem.Click += (_, _) => OpenSettings();
 
         var refreshItem = new ToolStripMenuItem("Osveži sada") { Image = MenuIcons.Glyph("\uE72C") };
         refreshItem.Click += async (_, _) => await RefreshNowAsync();
@@ -181,6 +202,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var openLogItem = new ToolStripMenuItem("Otvori log") { Image = MenuIcons.Glyph("\uE8A5") };
         openLogItem.Click += (_, _) => OpenLog();
 
+        var aboutItem = new ToolStripMenuItem("O aplikaciji...") { Image = MenuIcons.Glyph("\uE946") };
+        aboutItem.Click += (_, _) => new AboutWindow().ShowDialog();
+
         var exitItem = new ToolStripMenuItem("Izlaz") { Image = MenuIcons.Glyph("\uE8BB") };
         exitItem.Click += (_, _) => ExitApplication();
 
@@ -199,6 +223,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _nextCheckItem,
             _muteStatusItem,
             _scheduleStatusItem,
+            _serverHelpItem,
             new ToolStripSeparator(),
             refreshItem,
             _pauseItem,
@@ -209,6 +234,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             muteMenu,
             settingsItem,
             openLogItem,
+            aboutItem,
             new ToolStripSeparator(),
             exitItem
         });
@@ -425,6 +451,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (ids.Count == 0 && payload.Count > 0)
                     throw new InvalidDataException("Server je vratio count > 0 bez itemIds.");
 
+                if (payload.Count != ids.Count)
+                    AppLog.Write($"Upozorenje: count={payload.Count} se ne poklapa sa brojem itemIds={ids.Count}.");
+
                 var newIds = _detector.Process(ids);
 
                 result = new PollResult
@@ -492,6 +521,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (result.IsSuccess)
         {
             _lastPollFailed = false;
+            _hasSuccessfulPoll = true;
+            _serverHelpItem.Visible = false;
             _lastCount = result.Count;
             if (!string.IsNullOrWhiteSpace(result.TargetUrl))
                 _lastTargetUrl = result.TargetUrl;
@@ -515,11 +546,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
             {
                 if (!muted)
                 {
-                    ShowToast(
+                    var shown = ShowToast(
                         AppTitle,
                         $"Novih licenci kojima danas ističe važnost: {result.NewCount} (ukupno {result.Count}).",
                         result.TargetUrl);
-                    MarkMorningSummaryShownIfDue(now);
+                    if (shown && _settings.MorningSummaryEnabled && _morningSummary.IsAfterStart(now))
+                        _morningSummary.MarkShown(now);
                 }
             }
             else
@@ -530,6 +562,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         else
         {
             _lastPollFailed = true;
+            if (!_hasSuccessfulPoll)
+                _serverHelpItem.Visible = true;
+
             _statusItem.Text = result.Status == PollStatus.ServerUnavailable
                 ? $"Server nedostupan ({result.CheckedAt:HH:mm:ss})"
                 : $"Greška ({result.CheckedAt:HH:mm:ss})";
@@ -547,34 +582,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     // ---------- Jutarnji pregled ----------
 
-    private void MarkMorningSummaryShownIfDue(DateTimeOffset now)
-    {
-        if (!_settings.MorningSummaryEnabled)
-            return;
-
-        if (now.TimeOfDay < MorningSummaryStart)
-            return;
-
-        _morningSummaryShownDate = now.Date;
-    }
-
     private void MaybeShowMorningSummary(int count, DateTimeOffset now, bool muted)
     {
         if (!_settings.MorningSummaryEnabled)
             return;
 
-        if (now.TimeOfDay < MorningSummaryStart)
+        if (!_morningSummary.ShouldShow(now, muted))
             return;
 
-        if (_morningSummaryShownDate == now.Date)
-            return;
-
-        if (muted)
-            return;
-
-        _morningSummaryShownDate = now.Date;
-        ShowToast(AppTitle, $"Danas ističe licenci: {count}.", _lastTargetUrl);
-        AppLog.Write($"Jutarnji pregled prikazan count={count}");
+        var shown = ShowToast(AppTitle, $"Danas ističe licenci: {count}.", _lastTargetUrl);
+        if (shown)
+        {
+            _morningSummary.MarkShown(now);
+            AppLog.Write($"Jutarnji pregled prikazan count={count}");
+        }
     }
 
     // ---------- Meni akcije ----------
@@ -638,9 +659,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         var cts = new CancellationTokenSource();
         _scheduleCts = cts;
-        _scheduleLabel = repeat
-            ? $"Nova licenca: ponavlja se svakih {FormatDelay(delay)}"
-            : $"Nova licenca zakazana za {DateTimeOffset.Now + delay:HH:mm:ss}";
+        _scheduleDelay = delay;
+        _scheduleRepeat = repeat;
+        _scheduleEndAt = DateTimeOffset.Now + delay;
+        _scheduleTimer.Start();
+        UpdateScheduleLabel();
         UpdateScheduleUi();
 
         var baseUrl = _settings.BaseUrl;
@@ -686,6 +709,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (ReferenceEquals(_scheduleCts, cts))
                 {
                     _scheduleCts = null;
+                    _scheduleTimer.Stop();
                     UpdateScheduleUi();
                 }
             }, null);
@@ -719,6 +743,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
 
         _scheduleCts = null;
+        _scheduleTimer.Stop();
         try
         {
             cts.Cancel();
@@ -741,6 +766,36 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _scheduleStatusItem.Text = _scheduleLabel;
     }
 
+    private void UpdateScheduleLabel()
+    {
+        if (_scheduleCts is null)
+        {
+            _scheduleTimer.Stop();
+            return;
+        }
+
+        if (_scheduleRepeat)
+        {
+            _scheduleLabel = $"Nova licenca: ponavlja se svakih {FormatDelay(_scheduleDelay)}";
+        }
+        else
+        {
+            var remaining = _scheduleEndAt - DateTimeOffset.Now;
+            if (remaining < TimeSpan.Zero)
+                remaining = TimeSpan.Zero;
+            _scheduleLabel = $"Nova licenca za {FormatCountdown(remaining)}";
+        }
+
+        _scheduleStatusItem.Text = _scheduleLabel;
+    }
+
+    private static string FormatCountdown(TimeSpan time)
+    {
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes:00}:{time.Seconds:00}";
+    }
+
     private static bool IsLoopbackBaseUrl(string baseUrl)
     {
         return Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && uri.IsLoopback;
@@ -758,12 +813,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// <summary>
     /// Prava Windows toast notifikacija; ako iz nekog razloga ne uspe, fallback je balloon.
     /// </summary>
-    private void ShowToast(string title, string message, string targetUrl, string? tag = null)
+    private bool ShowToast(string title, string message, string targetUrl, string? tag = null)
     {
         if (!_settings.NotificationsEnabled)
         {
             AppLog.Write($"Notifikacije su isključene, preskočen toast: {message}");
-            return;
+            return false;
         }
 
         try
@@ -773,6 +828,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 .AddArgument("url", targetUrl ?? string.Empty)
                 .AddText(title)
                 .AddText(message);
+
+            if (!_settings.SoundEnabled)
+                builder.AddAudio(new ToastAudio { Silent = true });
 
             if (tag is null)
             {
@@ -796,6 +854,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         AddNotificationToHistory(title, message, string.IsNullOrWhiteSpace(targetUrl) ? _lastTargetUrl : targetUrl);
+        return true;
     }
 
     private void ClearWindowsToastHistory()
@@ -813,25 +872,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void AddNotificationToHistory(string title, string message, string targetUrl)
     {
-        _recentNotifications.Insert(0, new NotificationHistoryEntry(DateTimeOffset.Now, title, message, targetUrl));
-        if (_recentNotifications.Count > 50)
-            _recentNotifications.RemoveRange(50, _recentNotifications.Count - 50);
-
+        _history.Add(new NotificationHistoryEntry(DateTimeOffset.Now, title, message, targetUrl));
         RebuildHistoryMenu();
     }
 
     private void RebuildHistoryMenu()
     {
         _historyItem.DropDownItems.Clear();
-        _historyItem.Text = $"Notifikacije ({_recentNotifications.Count})";
+        _historyItem.Text = $"Notifikacije ({_history.Entries.Count})";
 
-        if (_recentNotifications.Count == 0)
+        if (_history.Entries.Count == 0)
         {
             _historyItem.DropDownItems.Add(new ToolStripMenuItem("Još nema notifikacija") { Enabled = false });
             return;
         }
 
-        foreach (var entry in _recentNotifications)
+        foreach (var entry in _history.Entries)
         {
             var text = entry.Message.Length > 70
                 ? entry.Message[..67] + "..."
@@ -850,17 +906,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var clearItem = new ToolStripMenuItem("Očisti istoriju") { Image = MenuIcons.Glyph("\uE74D") };
         clearItem.Click += (_, _) =>
         {
-            _recentNotifications.Clear();
+            _history.Clear();
             RebuildHistoryMenu();
         };
         _historyItem.DropDownItems.Add(clearItem);
     }
-
-    private sealed record NotificationHistoryEntry(
-        DateTimeOffset Time,
-        string Title,
-        string Message,
-        string TargetUrl);
 
     private void OnToastActivated(ToastNotificationActivatedEventArgsCompat e)
     {
@@ -1032,6 +1082,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (window.ShowDialog() != true || window.Result is null)
             return;
 
+        var previousBaseUrl = _settings.BaseUrl;
+
         try
         {
             _settingsStore.Save(window.Result);
@@ -1063,7 +1115,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
         AppLog.Write(
             $"Podešavanja sačuvana interval={window.Result.IntervalSeconds} " +
             $"autoStart={window.Result.StartWithWindows} morningSummary={window.Result.MorningSummaryEnabled} " +
-            $"notifications={window.Result.NotificationsEnabled}");
+            $"notifications={window.Result.NotificationsEnabled} sound={window.Result.SoundEnabled}");
+
+        foreach (var warning in SettingsStore.GetWarnings(window.Result))
+            AppLog.Write("Upozorenje: " + warning);
+
+        if (!string.Equals(previousBaseUrl, window.Result.BaseUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            _hasSuccessfulPoll = false;
+            _serverHelpItem.Visible = false;
+        }
 
         if (!window.Result.NotificationsEnabled)
             ClearWindowsToastHistory();
@@ -1187,6 +1248,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             return;
 
+        if (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback)
+            AppLog.Write($"Upozorenje: otvaram nešifrovan HTTP URL (host: {uri.Host}).");
+
         try
         {
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
@@ -1210,6 +1274,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ToastNotificationManagerCompat.OnActivated -= OnToastActivated;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+            _scheduleTimer.Stop();
+            _scheduleTimer.Dispose();
             _icon.Visible = false;
             _icon.Dispose();
             _menu.Dispose();

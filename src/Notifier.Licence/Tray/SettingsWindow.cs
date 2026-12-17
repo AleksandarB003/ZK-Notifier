@@ -22,6 +22,7 @@ public sealed class SettingsWindow : Window
     private readonly CheckBox _autoStartBox;
     private readonly CheckBox _morningSummaryBox;
     private readonly CheckBox _notificationsBox;
+    private readonly CheckBox _soundBox;
 
     public AppSettings? Result { get; private set; }
 
@@ -30,7 +31,7 @@ public sealed class SettingsWindow : Window
         Title = "Licence Notifier: Podešavanja";
         Icon = AppIcon.Load();
         Width = 520;
-        Height = 430;
+        Height = 470;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.White;
@@ -38,6 +39,7 @@ public sealed class SettingsWindow : Window
         var grid = new Grid { Margin = new Thickness(16) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -122,6 +124,17 @@ public sealed class SettingsWindow : Window
         Grid.SetColumn(_notificationsBox, 0);
         Grid.SetColumnSpan(_notificationsBox, 2);
 
+        _soundBox = new CheckBox
+        {
+            Content = "Zvuk notifikacija (Windows toast)",
+            IsChecked = current.SoundEnabled,
+            VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        Grid.SetRow(_soundBox, 5);
+        Grid.SetColumn(_soundBox, 0);
+        Grid.SetColumnSpan(_soundBox, 2);
+
         var buttons = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -151,7 +164,7 @@ public sealed class SettingsWindow : Window
         buttons.Children.Add(saveButton);
         buttons.Children.Add(cancelButton);
 
-        Grid.SetRow(buttons, 5);
+        Grid.SetRow(buttons, 6);
         Grid.SetColumnSpan(buttons, 2);
         grid.Children.Add(urlLabel);
         grid.Children.Add(_urlBox);
@@ -160,6 +173,7 @@ public sealed class SettingsWindow : Window
         grid.Children.Add(_autoStartBox);
         grid.Children.Add(_morningSummaryBox);
         grid.Children.Add(_notificationsBox);
+        grid.Children.Add(_soundBox);
         grid.Children.Add(buttons);
 
         Content = grid;
@@ -210,13 +224,29 @@ public sealed class SettingsWindow : Window
             IntervalSeconds = interval,
             StartWithWindows = _autoStartBox.IsChecked == true,
             MorningSummaryEnabled = _morningSummaryBox.IsChecked == true,
-            NotificationsEnabled = _notificationsBox.IsChecked == true
+            NotificationsEnabled = _notificationsBox.IsChecked == true,
+            SoundEnabled = _soundBox.IsChecked == true
         };
 
         if (!SettingsStore.TryValidate(candidate, out var errors))
         {
             ShowWarning(string.Join(Environment.NewLine, errors));
             return;
+        }
+
+        var warnings = SettingsStore.GetWarnings(candidate);
+        if (warnings.Count > 0)
+        {
+            var answer = MessageBox.Show(
+                this,
+                string.Join(Environment.NewLine, warnings) +
+                Environment.NewLine + Environment.NewLine +
+                "Da li želiš da sačuvaš ipak?",
+                Title,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.Yes)
+                return;
         }
 
         Result = SettingsStore.Normalize(candidate);

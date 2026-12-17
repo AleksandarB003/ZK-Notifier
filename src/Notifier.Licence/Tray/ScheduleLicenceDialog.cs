@@ -132,6 +132,12 @@ internal sealed class ScheduleLicenceDialog : Window
             return;
         }
 
+        if (minutes > MaxTotalSeconds / 60)
+        {
+            ShowWarning("Vreme mora biti između 1 sekunde i 24 sata.");
+            return;
+        }
+
         var totalSeconds = minutes * 60 + seconds;
         if (totalSeconds <= 0 || totalSeconds > MaxTotalSeconds)
         {

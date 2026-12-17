@@ -115,6 +115,12 @@ internal sealed class MuteDialog : Window
             return;
         }
 
+        if (days > MaxTotalDays)
+        {
+            ShowWarning($"Maksimalno trajanje je {MaxTotalDays} dana.");
+            return;
+        }
+
         var duration = new TimeSpan(days, hours, minutes, 0);
         if (duration <= TimeSpan.Zero)
         {
