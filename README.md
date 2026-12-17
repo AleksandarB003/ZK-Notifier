@@ -1,0 +1,168 @@
+# Licence Notifier
+
+Windows tray aplikacija koja obaveštava o licencama kojima **danas ističe važnost**.
+Repo sadrži i mali **mock API** koji simulira `GET /api/notifications/licence` da sve može da se razvija i testira bez pravog servera.
+
+> Deo timskog zadatka (YuTeam). Ovaj repo pokriva **samo aplikaciju Licence** i njen mock endpoint; MiniBiz i ZK aplikacije rade kolege u svojim delovima.
+
+---
+
+## Zahtevi → kako su rešeni
+
+| Zahtev | Kako je urađeno |
+|---|---|
+| Rad u Windows system tray-u | `NotifyIcon` u `Tray/TrayApplicationContext.cs`, bez glavnog prozora |
+| Periodična provera licenci koje danas ističu | Polling loop na `IntervalSeconds` (podešavanje), poziva `/api/notifications/licence` |
+| Prikaz trenutnog broja licenci | Broj u tray ikonici + „Broj licenci: N“ u meniju |
+| Obaveštenje o novim stavkama | Balloon notifikacija samo za nove `itemIds` (ne za isti skup svaki put) |
+| Otvaranje stranice Licence | Klik na notifikaciju (ili meni/double-click) otvara `targetUrl` u browseru |
+| Obrada promene datuma preko noći | `DateRolloverWatcher`: prva provera novog dana je tiha (reset baseline-a) |
+| Obrada nedostupnosti servera | Status „Server nedostupan“, siva ikonica sa `!`, bez lažnih notifikacija, prethodno stanje se čuva |
+| Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“, čuva se u `%AppData%\LicenceNotifier\settings.json`, primenjuje se odmah |
+| Osvežavanje / provera po zahtevu | Meni „Osveži sada“ |
+
+---
+
+## Struktura
+
+```
+Notifier.sln
+├─ src/
+│  ├─ Notifier.Licence/            # Windows tray aplikacija (WPF + NotifyIcon)
+│  │  ├─ Program.cs                # ulaz, single-instance mutex, pokretanje tray loop-a
+│  │  ├─ Models/
+│  │  │  ├─ NotificationPayload.cs # JSON model: count, itemIds, targetUrl
+│  │  │  └─ PollResult.cs          # rezultat jedne provere (Ok / ServerUnavailable / Error)
+│  │  ├─ Api/
+│  │  │  ├─ NotificationApiClient.cs
+│  │  │  └─ NotificationApiException.cs
+│  │  ├─ Logic/
+│  │  │  ├─ ChangeDetector.cs      # HashSet diff nad itemIds; baseline; Reset()
+│  │  │  └─ DateRolloverWatcher.cs # detekcija prelaska na novi dan
+│  │  ├─ Settings/
+│  │  │  ├─ AppSettings.cs
+│  │  │  └─ SettingsStore.cs       # load/save JSON + validacija
+│  │  └─ Tray/
+│  │     ├─ TrayApplicationContext.cs  # polling loop, meni, notifikacije, status
+│  │     ├─ TrayIconFactory.cs         # crta ikonicu sa brojem / !
+│  │     └─ SettingsWindow.cs          # WPF prozor za URL i interval
+│  └─ Notifier.MockApi/            # mock server (ASP.NET Core minimal API)
+│     ├─ Program.cs                # endpointi + dev rute
+│     ├─ LicenceState.cs           # thread-safe stanje u memoriji
+│     └─ Properties/launchSettings.json
+├─ Directory.Build.props
+└─ README.md
+```
+
+---
+
+## Kako radi (tok)
+
+1. **Start**: `Program.Main` uzima mutex (sprečava duplo pokretanje), učitava podešavanja i pravi tray ikonicu (u početku neutralna `•`).
+2. **Polling loop** (`TrayApplicationContext.PollingLoopAsync`): odmah radi prvu proveru, pa čeka `IntervalSeconds`, pa ponovo. Kad se sačuvaju nova podešavanja, čekanje se prekida (`_delayCts.Cancel()`), pa nova provera kreće odmah.
+3. **Provera** (`RefreshAsync`): prvo `DateRolloverWatcher`: ako je novi dan, `ChangeDetector.Reset()`. Zatim `NotificationApiClient` radi `GET {BaseUrl}/api/notifications/licence`.
+4. **Detekcija novih stavki** (`ChangeDetector`):
+   - prva provera = **baseline** → ništa se ne prijavljuje;
+   - svaka sledeća: `newIds = currentIds − previousIds` (HashSet diff);
+   - zato radi i scenario `3 → 3` (npr. `#301` otišao, `#302` došao → javlja se `#302`), a iste stavke se ne ponavljaju.
+5. **Notifikacija**: ako ima novih ID-jeva, `NotifyIcon.ShowBalloonTip` prikazuje „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik (`BalloonTipClicked`) otvara `targetUrl` preko `Process.Start`.
+6. **Prelazak datuma**: u ponoć se kriterijum „danas ističe“ promeni, pa bi običan diff prijavio lažne „nove“ stavke. Zato prva provera novog dana samo postavi novi baseline bez notifikacije; sve što stvarno dođe kasnije tokom dana se normalno javlja.
+7. **Server nedostupan / greška**: `HttpRequestException`, timeout, `5xx`/`408`/`429` → `ServerUnavailable`; `4xx` i neispravan JSON → `Error`. U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje status, ikonica je siva sa `!`; kad se server vrati, detekcija nastavlja od poslednjeg uspešnog stanja.
+8. **Podešavanja**: URL i interval (5-86400 s). Čuvaju se u `%AppData%\LicenceNotifier\settings.json`; interval i URL nisu deo odgovora servera.
+
+---
+
+## API ugovor (Licence)
+
+```
+GET /api/notifications/licence
+```
+
+```json
+{
+  "count": 3,
+  "itemIds": [301, 302, 303],
+  "targetUrl": "https://example.com/licence"
+}
+```
+
+| Polje | Namena |
+|---|---|
+| `count` | trenutni broj licenci koje ističu danas |
+| `itemIds` | identifikatori pojedinačnih licenci |
+| `targetUrl` | stranica koja se otvara klikom |
+
+Kriterijum „danas ističe“ računa server (mock vraća zadati skup); aplikacija veruje podacima i prati šta je novo po `itemIds`.
+
+---
+
+## Mock API: dev rute
+
+Mock podrazumevano vraća `itemIds: [301]`, `targetUrl: https://example.com/licence`.
+Dev rute (nisu deo ugovora) služe za simulaciju:
+
+```powershell
+# trenutno stanje
+Invoke-RestMethod http://localhost:5170/dev/licence/state
+
+# scenario 3 -> 3: #301 zamenjen sa #302
+Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/replace?remove=301&add=302"
+
+# ručno postavljanje skupa i targetUrl
+Invoke-RestMethod -Method Post http://localhost:5170/dev/licence/set `
+  -ContentType "application/json" `
+  -Body '{"itemIds":[301,302,303],"targetUrl":"https://example.com/licence"}'
+
+# simulacija nedostupnog servera (endpoint vraća 503)
+Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/availability?available=false"
+Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/availability?available=true"
+
+# reset na početno stanje
+Invoke-RestMethod -Method Post http://localhost:5170/dev/reset
+```
+
+---
+
+## Pokretanje
+
+Preduslov: Windows + .NET 8 SDK (radi i sa novijim SDK-om uz .NET 8 runtime).
+
+```powershell
+# 1) mock server (mora da radi)
+dotnet run --project src/Notifier.MockApi
+
+# 2) aplikacija (novi terminal)
+dotnet run --project src/Notifier.Licence
+```
+
+Ili direktno izgrađen `.exe` (bez konzole):
+
+```
+src\Notifier.Licence\bin\Debug\net8.0-windows\LicenceNotifier.exe
+```
+
+Build:
+
+```powershell
+dotnet build Notifier.sln
+```
+
+---
+
+## Ručno testiranje
+
+1. Pokreni mock i aplikaciju → u tray-u (strelica pored sata) pojavi se plava ikonica sa `1`, meni kaže „Broj licenci: 1“.
+2. **Nova stavka, isti broj:** `POST /dev/licence/replace?remove=301&add=302` → sačekaj proveru ili *Osveži sada* → toast „Novih licenci… 1 (ukupno 1)“. Klik otvara `targetUrl`. Ponovi *Osveži sada* → nema nove notifikacije.
+3. **Dodavanje:** `POST /dev/licence/set` sa `[302,303]` → toast za 1 novu, broj u tray-u postaje 2.
+4. **Podešavanja:** meni → *Podešavanja...*; probaj nevalidan URL/interval (mora da odbije), pa promeni interval na 10 i URL na `http://localhost:5999` → ikonica siva sa `!`, „Server nedostupan“; vrati URL na `http://localhost:5170` → oporavak.
+5. **Server down:** `POST /dev/licence/availability?available=false` → „Server nedostupan“ bez lažnih notifikacija; `?available=true` → nastavlja.
+6. **Promena datuma:** ne treba čekati ponoć: logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha). Za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
+7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.
+
+---
+
+## GitHub / tim
+
+- `src/Notifier.Licence/` i `src/Notifier.MockApi/` su ovaj (Dušanov) deo.
+- MiniBiz i ZK kolege dodaju kao svoje projekte; ugovor iz mejla za njih je isti, sa svojim endpointima (`/api/notifications/minibiz`, `/api/notifications/zk`).
+- `.github/CODEOWNERS` za sada pokriva samo foldere u ovom repou.
