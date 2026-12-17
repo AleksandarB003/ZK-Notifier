@@ -14,7 +14,7 @@ internal enum TrayIconMode
 
 /// <summary>
 /// Generise tray ikonicu:
-/// 0 licenci = zelena, 1-10 = plava, preko 10 = crvena,
+/// 0 licenci = zelena, 1-9 = plava, 10 i više = crvena,
 /// greska = siva sa "!", pauzirano = siva sa "II".
 /// </summary>
 internal static class TrayIconFactory
@@ -52,7 +52,7 @@ internal static class TrayIconFactory
                 {
                     null => Color.FromArgb(37, 99, 235),
                     0 => Color.FromArgb(22, 163, 74),
-                    > HighCountThreshold => Color.FromArgb(220, 38, 38),
+                    >= HighCountThreshold => Color.FromArgb(220, 38, 38),
                     _ => Color.FromArgb(37, 99, 235)
                 };
                 text = count is null ? "\u2022" : count.Value > 99 ? "99+" : count.Value.ToString();
