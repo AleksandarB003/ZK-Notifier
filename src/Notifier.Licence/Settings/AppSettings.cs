@@ -5,4 +5,5 @@ public sealed class AppSettings
     public string BaseUrl { get; set; } = "http://localhost:5170";
     public int IntervalSeconds { get; set; } = 60;
     public bool StartWithWindows { get; set; }
+    public bool MorningSummaryEnabled { get; set; }
 }

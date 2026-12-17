@@ -21,6 +21,13 @@ Repo sadrži i mali **mock API** koji simulira `GET /api/notifications/licence` 
 | Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“, čuva se u `%AppData%\LicenceNotifier\settings.json`, primenjuje se odmah |
 | Osvežavanje / provera po zahtevu | Meni „Osveži sada“ |
 | Automatski start sa Windows-om | Checkbox u Podešavanjima → `HKCU\...\Run` (ne traži admin prava) |
+| Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`, status „Provere pauzirane“) |
+| Test notifikacije | Meni „Test notifikacije“ odmah prikaže probni toast |
+| Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
+| Boje ikonice | 0 = zelena, 1-10 = plava, >10 = crvena; greška siva `!`; pauza siva `II` |
+| Lokalni log | `%AppData%\LicenceNotifier\logs\licence-notifier.log` + meni „Otvori log“ |
+| Utišaj notifikacije | Meni „Utišaj notifikacije“ → 1 sat / 4 sata / Uključi (bez toastova, broj se ažurira) |
+| Jutarnji pregled (opciono) | Checkbox u Podešavanjima; najviše jednom dnevno posle 08:00: „Danas ističe licenci: N.“ |
 
 ---
 
@@ -40,6 +47,8 @@ Notifier.sln
 │  │  ├─ Logic/
 │  │  │  ├─ ChangeDetector.cs      # HashSet diff nad itemIds; baseline; Reset()
 │  │  │  └─ DateRolloverWatcher.cs # detekcija prelaska na novi dan
+│  │  ├─ Logging/
+│  │  │  └─ AppLog.cs              # lokalni log (rotacija na 1 MB)
 │  │  ├─ Settings/
 │  │  │  ├─ AppSettings.cs
 │  │  │  ├─ SettingsStore.cs       # load/save JSON + validacija
@@ -73,6 +82,9 @@ Notifier.sln
 8. **Podešavanja**: URL, interval (5-86400 s) i auto-start. Čuvaju se u `%AppData%\LicenceNotifier\settings.json`; interval i URL nisu deo odgovora servera.
 9. **Pouzdanost i optimizacije**: odgovor je ograničen na 1 MB i validira se (`count < 0`, previše ID-jeva, `count > 0` bez `itemIds`); tray ikonica se ponovo crta samo kad se broj/stanje promeni; posle sleep/resume i vraćanja mreže provera ide odmah; kad je server nedostupan interval se backoff-uje (2×, 4×, 8×) uz ±10% jitter; *Izlaz* sačeka polling loop uz timeout; rezultat za stari URL se ignoriše ako se URL promenio u toku provere.
 10. **Auto-start**: checkbox „Pokreni automatski sa Windows-om“ upisuje/briše vrednost `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (putanja do `LicenceNotifier.exe`).
+11. **Pauza i utišavanje**: *Pauziraj provere* zaustavlja automatski polling (ručno *Osveži sada* i dalje radi); *Utišaj notifikacije* (1h / 4h) samo preskače toastove (i jutarnji pregled), a provere, broj i ikonica rade normalno.
+12. **Jutarnji pregled**: ako je uključen, najviše jednom dnevno na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“; ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda.
+13. **Log i boje ikonice**: svaka provera se upisuje u lokalni log (status, count, new, error); ikonica menja boju po broju (zelena 0, plava 1-10, crvena >10), a siva `!`/`II` za grešku/pauzu.
 
 ---
 
@@ -163,6 +175,11 @@ dotnet build Notifier.sln
 6. **Promena datuma:** ne treba čekati ponoć: logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha). Za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
 7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.
 8. **Auto-start:** *Podešavanja...* → štikliraj „Pokreni automatski sa Windows-om“ → u Registry Editoru (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) pojavi se `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
+9. **Pauza / test / sledeća provera:** u meniju uključi *Pauziraj provere* → ikonica postaje siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije* odmah prikaže toast; *Nastavi provere* odmah radi proveru.
+10. **Utišavanje:** *Utišaj notifikacije → 1 sat* → u meniju piše „Notifikacije utišane do HH:mm“; novi ID ne pravi toast, ali broj/ikona se ažuriraju; *Uključi notifikacije* vraća toastove.
+11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 1-10 → plava; 11+ → crvena.
+12. **Jutarnji pregled:** uključi checkbox u Podešavanjima, sačekaj proveru posle 08:00 (ili pomeri sistemski sat) → toast „Danas ističe licenci: N.“ jednom dnevno.
+13. **Log:** meni → *Otvori log* → `%AppData%\LicenceNotifier\logs\licence-notifier.log` sadrži linije tipa `OK count=1 new=0`.
 
 ---
 

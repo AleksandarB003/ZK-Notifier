@@ -89,7 +89,8 @@ public sealed class SettingsStore
         {
             BaseUrl = (settings.BaseUrl ?? string.Empty).Trim().TrimEnd('/'),
             IntervalSeconds = settings.IntervalSeconds,
-            StartWithWindows = settings.StartWithWindows
+            StartWithWindows = settings.StartWithWindows,
+            MorningSummaryEnabled = settings.MorningSummaryEnabled
         };
     }
 }
