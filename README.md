@@ -31,6 +31,7 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Automatski start sa Windows-om | Checkbox u Podešavanjima (podrazumevano uključeno) → `HKCU\...\Run` (bez admin prava) |
 | Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
 | Test notifikacije | Meni „Test notifikacije“ → 1 / 5 / 10 notifikacija ili „Prilagođeno...“ (1-50), šalje Windows toastove |
+| Zakazana nova licenca (test) | Meni „Test notifikacije → Više...“: posle X minuta i Y sekundi doda novu licencu u mock (opciono ponavljanje); „Zaustavi zakazano“ prekida |
 | Istorija notifikacija | Meni „Notifikacije (N)“: poslate notifikacije (vreme + tekst), klik otvara `targetUrl`, „Očisti istoriju“ |
 | Potpuno isključivanje notifikacija | Podešavanja: „Prikazuj notifikacije (Windows toast)“ ili u meniju „Utišaj notifikacije“ → „Isključi notifikacije (trajno)“; kad je isključeno, nema toastova (ni test), a postojeće Windows notifikacije se brišu iz Action Center-a |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
@@ -74,7 +75,8 @@ Notifier.sln
    │     ├─ AppIcon.cs                   # učitava app.ico za WPF prozore
    │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval (sati/minuta/sekundi), auto-start, jutarnji pregled
    │     ├─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje (dani/sati/minuti)
-   │     └─ TestNotificationDialog.cs    # WPF dijalog za prilagođeni broj test notifikacija (1-50)
+   │     ├─ TestNotificationDialog.cs    # WPF dijalog za prilagođeni broj test notifikacija (1-50)
+   │     └─ ScheduleLicenceDialog.cs     # WPF dijalog za zakazanu novu licencu (minuti/sekundi, ponavljanje)
    └─ Notifier.MockApi/                  # mock server (ASP.NET Core minimal API)
       ├─ Program.cs                      # endpoint + /dev rute + /licence stranica
       ├─ LicenceState.cs                 # thread-safe stanje u memoriji
@@ -132,20 +134,14 @@ Invoke-RestMethod -Method Post http://localhost:5170/dev/licence/set `
 Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/availability?available=false"
 Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/availability?available=true"
 
-# reset na početno stanje (zaustavlja i autoadd)
+# reset na početno stanje
 Invoke-RestMethod -Method Post http://localhost:5170/dev/reset
 
-# automatski dodaj novu licencu svakih 60 sekundi (repeat=true je podrazumevano)
-Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/autoadd?seconds=60"
-
-# jednokratno: dodaj novu licencu posle 60 sekundi
-Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/autoadd?seconds=60&repeat=false"
-
-# zaustavi automatsko dodavanje
-Invoke-RestMethod -Method Post "http://localhost:5170/dev/licence/autoadd?enabled=false"
+# dodaj jednu novu licencu (sledeći ID, npr. [301] -> [301, 302])
+Invoke-RestMethod -Method Post http://localhost:5170/dev/licence/add
 ```
 
-`autoadd` svakih N sekundi dodaje novi ID (npr. `[301]` → `[301, 302]` → `[301, 302, 303]`), pa aplikacija pri sledećoj proveri vidi novu licencu i prikaže toast. `GET /dev/licence/state` prikazuje i `autoAddSeconds` / `autoAddRepeat`. Za brži demo možeš interval provere u aplikaciji da spustiš na npr. 10 sekundi ili klikneš *Osveži sada*.
+`POST /dev/licence/add` koristi i aplikacija za zakazanu simulaciju iz menija *Test notifikacije → Više...* (vidi §6.9): posle zadatog broja minuta i sekundi aplikacija pozove ovu rutu (samo ako je `BaseUrl` localhost), odmah uradi proveru i prikaže toast za novu licencu. Ako je uključeno „Ponavljaj“, to radi svakih N; *Zaustavi zakazano* prekida simulaciju.
 
 ---
 
@@ -194,7 +190,8 @@ Interval i URL **nisu** deo odgovora servera.
 ### 6.9 Pauza, utišavanje, test, sledeća provera
 - **Pauziraj / Nastavi provere**: checkable stavka menija; pauza zaustavlja automatski polling, ikonica je siva `II`, status „Provere pauzirane“.
 - **Utišaj notifikacije**: 15 min, 30 min, 1, 2, 4, 8 sati ili **Prilagođeno...** (unos dana, sati i minuta odjednom, do 365 dana). Dok je utišano, preskaču se toastovi i jutarnji pregled, ali provere, broj i ikonica rade normalno. U meniju piše „Notifikacije utišane do HH:mm“ (ili `dd.MM. HH:mm` ako je drugi dan).
-- **Test notifikacije**: podmeni sa 1 / 5 / 10 notifikacija i „Prilagođeno...“ (1-50). Šalje više Windows toastova redom („Test notifikacija i/N: sve radi.“), svaki sa jedinstvenim Tag-om da svi ostanu u Action Center-u; radi i kad je utišano.
+- **Test notifikacije**: podmeni sa 1 / 5 / 10 notifikacija, „Prilagođeno...“ (1-50), „Više...“ i „Zaustavi zakazano“. Prve stavke šalju više Windows toastova redom („Test notifikacija i/N: sve radi.“), svaki sa jedinstvenim Tag-om da svi ostanu u Action Center-u; radi i kad je utišano.
+- **Više... (zakazana nova licenca)**: dijalog sa poljima Minuta i Sekundi i opcijom „Ponavljaj“. Kad istekne vreme, aplikacija pozove mock `POST /dev/licence/add` (samo ako je `BaseUrl` localhost), odmah uradi proveru i prikaže pravi toast „Novih licenci… 1“. Dok je zakazano, u meniju stoji status „Nova licenca zakazana za HH:mm:ss“ ili „Nova licenca: ponavlja se svakih …“, a „Zaustavi zakazano“ prekida i jednokratno i ponavljanje.
 - **Notifikacije (N)**: podmeni u tray meniju sa istorijom poslatih notifikacija (najnovije prve, do 50): vreme, tekst i klik koji otvara `targetUrl`; sadrži i „Očisti istoriju“. Tu se vide i sve test notifikacije, ne samo u Windows Action Center-u.
 - **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
 
@@ -298,6 +295,7 @@ Rezultat je jedan fajl: `publish\win-x64\LicenceNotifier.exe` (`publish/` je u `
 12. **Jutarnji pregled:** uključi checkbox u Podešavanjima, sačekaj proveru posle 08:00 (ili pomeri sistemski sat) → toast „Danas ističe licenci: N.“ jednom dnevno.
 13. **Log:** meni → *Otvori log* → fajl sadrži linije tipa `OK count=1 new=0` ili `ServerUnavailable error=...`.
 14. **Isključivanje notifikacija:** u meniju *Utišaj notifikacije → Isključi notifikacije (trajno)* (ili u Podešavanjima isključi „Prikazuj notifikacije (Windows toast)“) → postojeće notifikacije nestanu iz Windows Action Center-a, u meniju piše „Notifikacije trajno isključene“; novi ID i *Test notifikacije* ne prikazuju toast (test javi da su isključene), a u logu piše da je toast preskočen. *Uključi notifikacije (trajno)* ih vraća.
+15. **Zakazana nova licenca:** *Test notifikacije → Više...* → npr. 0 minuta, 10 sekundi → posle 10 s mock dobije novu licencu, aplikacija odmah prikaže toast „Novih licenci… 1“ i broj u tray-u se poveća. Sa uključenim „Ponavljaj“ ponavlja se; *Test notifikacije → Zaustavi zakazano* prekida.
 
 ---
 

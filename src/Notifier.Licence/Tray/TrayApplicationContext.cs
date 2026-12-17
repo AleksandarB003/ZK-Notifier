@@ -36,6 +36,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _historyItem;
     private readonly ToolStripMenuItem _disableNotificationsItem;
     private readonly ToolStripMenuItem _enableNotificationsItem;
+    private readonly ToolStripMenuItem _scheduleStatusItem;
+    private readonly ToolStripMenuItem _stopScheduleItem;
     private readonly List<NotificationHistoryEntry> _recentNotifications = new();
     private readonly HttpClient _httpClient;
     private readonly NotificationApiClient _api;
@@ -63,6 +65,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private DateTimeOffset? _muteUntil;
     private DateTimeOffset? _nextCheckAt;
     private DateTime? _morningSummaryShownDate;
+    private CancellationTokenSource? _scheduleCts;
+    private string _scheduleLabel = string.Empty;
     private bool _exiting;
     private bool _disposed;
 
@@ -96,6 +100,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _statusItem = new ToolStripMenuItem("Provera nije izvršena") { Enabled = false };
         _nextCheckItem = new ToolStripMenuItem("Sledeća provera: -") { Enabled = false, Image = MenuIcons.Glyph("\uE823") };
         _muteStatusItem = new ToolStripMenuItem("Notifikacije utišane") { Enabled = false, Visible = false, Image = MenuIcons.Glyph("\uE74F") };
+        _scheduleStatusItem = new ToolStripMenuItem("Simulacija nove licence") { Enabled = false, Visible = false, Image = MenuIcons.Glyph("\uE823") };
 
         var refreshItem = new ToolStripMenuItem("Osveži sada") { Image = MenuIcons.Glyph("\uE72C") };
         refreshItem.Click += async (_, _) => await RefreshNowAsync();
@@ -112,13 +117,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
         test10.Click += async (_, _) => await SendTestNotificationsAsync(10);
         var testCustom = new ToolStripMenuItem("Prilagođeno...") { Image = MenuIcons.Glyph("\uE70F") };
         testCustom.Click += (_, _) => OpenTestNotificationDialog();
+        var testMore = new ToolStripMenuItem("Više...") { Image = MenuIcons.Glyph("\uE712") };
+        testMore.Click += (_, _) => OpenScheduleLicenceDialog();
+        _stopScheduleItem = new ToolStripMenuItem("Zaustavi zakazano") { Image = MenuIcons.Glyph("\uE71A"), Enabled = false };
+        _stopScheduleItem.Click += (_, _) => StopLicenceSimulation();
         testItem.DropDownItems.AddRange(new ToolStripItem[]
         {
             test1,
             test5,
             test10,
             new ToolStripSeparator(),
-            testCustom
+            testCustom,
+            new ToolStripSeparator(),
+            testMore,
+            _stopScheduleItem
         });
 
         var openItem = new ToolStripMenuItem("Otvori stranicu licenci") { Image = MenuIcons.Glyph("\uE774") };
@@ -179,6 +191,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _statusItem,
             _nextCheckItem,
             _muteStatusItem,
+            _scheduleStatusItem,
             new ToolStripSeparator(),
             refreshItem,
             _pauseItem,
@@ -208,6 +221,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ClearWindowsToastHistory();
 
         UpdateMuteUi();
+        UpdateScheduleUi();
         AppLog.Write("Aplikacija pokrenuta");
         _loopTask = Task.Run(() => PollingLoopAsync(_lifetimeCts.Token));
     }
@@ -594,6 +608,146 @@ internal sealed class TrayApplicationContext : ApplicationContext
             await SendTestNotificationsAsync(count);
     }
 
+    private void OpenScheduleLicenceDialog()
+    {
+        var dialog = new ScheduleLicenceDialog();
+        if (dialog.ShowDialog() == true && dialog.Delay is { } delay)
+            StartLicenceSimulation(delay, dialog.Repeat);
+    }
+
+    private void StartLicenceSimulation(TimeSpan delay, bool repeat)
+    {
+        if (!IsLoopbackBaseUrl(_settings.BaseUrl))
+        {
+            MessageBox.Show(
+                "Zakazivanje nove licence radi samo sa lokalnim mock serverom (BaseUrl mora biti localhost).",
+                AppTitle,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        StopLicenceSimulation();
+
+        var cts = new CancellationTokenSource();
+        _scheduleCts = cts;
+        _scheduleLabel = repeat
+            ? $"Nova licenca: ponavlja se svakih {FormatDelay(delay)}"
+            : $"Nova licenca zakazana za {DateTimeOffset.Now + delay:HH:mm:ss}";
+        UpdateScheduleUi();
+
+        var baseUrl = _settings.BaseUrl;
+        AppLog.Write($"Zakazana nova licenca za {FormatDelay(delay)} (ponavljanje={repeat})");
+        _ = RunLicenceSimulationAsync(baseUrl, delay, repeat, cts);
+    }
+
+    private async Task RunLicenceSimulationAsync(
+        string baseUrl,
+        TimeSpan delay,
+        bool repeat,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            do
+            {
+                await Task.Delay(delay, cts.Token).ConfigureAwait(false);
+
+                if (!await TryAddLicenceToMockAsync(baseUrl, cts.Token).ConfigureAwait(false))
+                {
+                    AppLog.Write("Simulacija nove licence: mock nije dostupan, prekidam.");
+                    break;
+                }
+
+                await RefreshAsync(cts.Token).ConfigureAwait(false);
+            }
+            while (repeat && !cts.Token.IsCancellationRequested);
+        }
+        catch (OperationCanceledException)
+        {
+            // zaustavljeno
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"Simulacija nove licence greska: {ex.Message}");
+        }
+        finally
+        {
+            cts.Dispose();
+            _uiContext.Post(_ =>
+            {
+                if (ReferenceEquals(_scheduleCts, cts))
+                {
+                    _scheduleCts = null;
+                    UpdateScheduleUi();
+                }
+            }, null);
+        }
+    }
+
+    private async Task<bool> TryAddLicenceToMockAsync(string baseUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var url = baseUrl.TrimEnd('/') + "/dev/licence/add";
+            using var response = await _httpClient
+                .PostAsync(url, content: null, cancellationToken)
+                .ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void StopLicenceSimulation()
+    {
+        var cts = _scheduleCts;
+        if (cts is null)
+            return;
+
+        _scheduleCts = null;
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // već završena
+        }
+
+        UpdateScheduleUi();
+        AppLog.Write("Simulacija nove licence zaustavljena");
+    }
+
+    private void UpdateScheduleUi()
+    {
+        var active = _scheduleCts is not null;
+        _stopScheduleItem.Enabled = active;
+        _scheduleStatusItem.Visible = active;
+        if (active && !string.IsNullOrWhiteSpace(_scheduleLabel))
+            _scheduleStatusItem.Text = _scheduleLabel;
+    }
+
+    private static bool IsLoopbackBaseUrl(string baseUrl)
+    {
+        return Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && uri.IsLoopback;
+    }
+
+    private static string FormatDelay(TimeSpan delay)
+    {
+        if (delay.TotalHours >= 1)
+            return $"{(int)delay.TotalHours} h {delay.Minutes} min {delay.Seconds} s";
+        if (delay.TotalMinutes >= 1)
+            return $"{delay.Minutes} min {delay.Seconds} s";
+        return $"{delay.Seconds} s";
+    }
+
     /// <summary>
     /// Prava Windows toast notifikacija; ako iz nekog razloga ne uspe, fallback je balloon.
     /// </summary>
@@ -964,6 +1118,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _exiting = true;
         _icon.Visible = false;
+        StopLicenceSimulation();
         _lifetimeCts.Cancel();
         WakePollingLoop();
 

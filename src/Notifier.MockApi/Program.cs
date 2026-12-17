@@ -2,7 +2,6 @@ using Notifier.MockApi;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<LicenceState>();
-builder.Services.AddSingleton<AutoAddService>();
 
 var app = builder.Build();
 
@@ -19,9 +18,8 @@ app.MapGet("/", () => Results.Ok(new
         "GET  /dev/licence/state",
         "POST /dev/licence/set            body: { \"itemIds\": [301,302], \"targetUrl\": \"https://...\" }",
         "POST /dev/licence/replace?remove=301&add=302",
+        "POST /dev/licence/add                              (dodaje jednu novu licencu, max+1)",
         "POST /dev/licence/availability?available=false",
-        "POST /dev/licence/autoadd?seconds=60&repeat=true   (svakih N sekundi dodaje novu licencu)",
-        "POST /dev/licence/autoadd?enabled=false            (zaustavlja autoadd)",
         "POST /dev/reset"
     }
 }));
@@ -49,7 +47,7 @@ app.MapGet("/api/notifications/licence", (LicenceState state) =>
 });
 
 // --- Dev rute za simulaciju (nisu deo ugovora) ---
-app.MapGet("/dev/licence/state", (LicenceState state, AutoAddService autoAdd) =>
+app.MapGet("/dev/licence/state", (LicenceState state) =>
 {
     var snapshot = state.Get();
     return Results.Ok(new
@@ -57,28 +55,22 @@ app.MapGet("/dev/licence/state", (LicenceState state, AutoAddService autoAdd) =>
         available = snapshot.Available,
         count = snapshot.ItemIds.Count,
         itemIds = snapshot.ItemIds,
-        targetUrl = snapshot.TargetUrl,
-        autoAddSeconds = autoAdd.ActiveSeconds,
-        autoAddRepeat = autoAdd.Repeating
+        targetUrl = snapshot.TargetUrl
     });
 });
 
-// Automatsko dodavanje novih licenci (dev simulacija): svakih N sekundi ili jednom.
-app.MapPost("/dev/licence/autoadd", (int? seconds, bool? repeat, bool? enabled, AutoAddService autoAdd) =>
+// Dodaje jednu novu licencu (sledeći ID) - koristi ga i aplikacija za zakazanu simulaciju.
+app.MapPost("/dev/licence/add", (LicenceState state) =>
 {
-    if (enabled == false)
+    var added = state.AddNextItem();
+    var snapshot = state.Get();
+    return Results.Ok(new
     {
-        autoAdd.Stop();
-        return Results.Ok(new { autoAdd = false });
-    }
-
-    var interval = seconds ?? 60;
-    if (interval < 1 || interval > 86400)
-        return Results.BadRequest(new { error = "seconds mora biti izmedju 1 i 86400." });
-
-    var repeating = repeat ?? true;
-    autoAdd.Start(interval, repeating);
-    return Results.Ok(new { autoAdd = true, seconds = interval, repeat = repeating });
+        added,
+        count = snapshot.ItemIds.Count,
+        itemIds = snapshot.ItemIds,
+        targetUrl = snapshot.TargetUrl
+    });
 });
 
 app.MapPost("/dev/licence/set", (SetRequest? request, LicenceState state) =>
@@ -119,9 +111,8 @@ app.MapPost("/dev/licence/availability", (bool available, LicenceState state) =>
     return Results.Ok(new { available });
 });
 
-app.MapPost("/dev/reset", (LicenceState state, AutoAddService autoAdd) =>
+app.MapPost("/dev/reset", (LicenceState state) =>
 {
-    autoAdd.Stop();
     state.Reset();
     return Results.Ok(new { reset = true });
 });
