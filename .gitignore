@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+artifacts/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+# Test output
+TestResults/
+coverage*.xml
+coverage*.json
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+
+# Local settings
+settings.json
