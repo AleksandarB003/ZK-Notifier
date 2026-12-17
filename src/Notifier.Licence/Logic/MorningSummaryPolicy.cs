@@ -9,10 +9,13 @@ public sealed class MorningSummaryPolicy
     private readonly TimeSpan _start;
     private DateTime? _shownDate;
 
-    public MorningSummaryPolicy(TimeSpan? start = null)
+    public MorningSummaryPolicy(TimeSpan? start = null, DateTime? shownDate = null)
     {
         _start = start ?? new TimeSpan(8, 0, 0);
+        _shownDate = shownDate?.Date;
     }
+
+    public DateTime? ShownDate => _shownDate;
 
     public bool IsAfterStart(DateTimeOffset now) => now.TimeOfDay >= _start;
 

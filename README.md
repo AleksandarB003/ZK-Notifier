@@ -72,6 +72,7 @@ Notifier.sln
    │  │  ├─ ChangeDetector.cs            # HashSet diff nad itemIds; baseline; Reset()
    │  │  ├─ DateRolloverWatcher.cs       # detekcija prelaska na novi dan
    │  │  ├─ MorningSummaryPolicy.cs      # pravilo za jutarnji pregled (posle 08:00, jednom dnevno)
+   │  │  ├─ AppStateStore.cs             # stanje koje preživljava restart (npr. datum jutarnjeg pregleda)
    │  │  └─ NotificationHistory.cs       # istorija notifikacija (max 50) + JSON perzistencija
    │  ├─ Logging/
    │  │  └─ AppLog.cs                    # lokalni log sa rotacijom na 1 MB
@@ -210,7 +211,7 @@ Interval i URL **nisu** deo odgovora servera.
 - **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
 
 ### 6.10 Jutarnji pregled
-Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda. Dan se označava kao „prikazan“ samo ako je toast zaista poslat (ne i kad su notifikacije isključene/utišane).
+Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Jutarnji pregled: danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda. Dan se označava kao „prikazan“ samo ako je toast zaista poslat (ne i kad su notifikacije isključene/utišane) i pamti se u `state.json`, pa se pregled ne ponavlja ni posle restarta aplikacije istog dana.
 
 ### 6.11 Ikonica
 `TrayIconFactory` crta **zaobljenu pločicu u boji sa belim ključem preko gornjeg dela i velikim belim brojem ispod**: **0 = zelena**, **1-9 = narandžasta**, **10+ = crvena**. Greška = siva pločica sa `!`; pauza = siva pločica sa `II`. Tako su i ključ i broj vidljivi na maloj ikonici, a ikonica se razlikuje od običnih krugova sa brojem. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje; tooltip je „Licence Notifier: N (ističe danas)“, a meni na vrhu ima naslov „Licence Notifier“.
@@ -227,6 +228,7 @@ Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00
 
 ```
 %AppData%\LicenceNotifier\settings.json   # podešavanja
+%AppData%\LicenceNotifier\state.json      # stanje (npr. datum jutarnjeg pregleda)
 %AppData%\LicenceNotifier\history.json    # istorija notifikacija (poslednjih 50)
 %AppData%\LicenceNotifier\logs\licence-notifier.log      # log
 %AppData%\LicenceNotifier\logs\licence-notifier.log.old  # rotirani log

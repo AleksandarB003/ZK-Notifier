@@ -39,4 +39,20 @@ public class MorningSummaryPolicyTests
         Assert.False(policy.IsShownOn(now));
         Assert.True(policy.ShouldShow(now.AddMinutes(30), muted: false));
     }
+
+    [Fact]
+    public void PersistedShownDate_PreventsRepeatAfterRestart_NextDayAllowsAgain()
+    {
+        var firstStart = new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.FromHours(1));
+        var first = new MorningSummaryPolicy();
+        first.MarkShown(firstStart);
+        var savedDate = first.ShownDate;
+
+        var restarted = new MorningSummaryPolicy(shownDate: savedDate);
+        var sameDayLater = new DateTimeOffset(2026, 12, 17, 17, 0, 0, TimeSpan.FromHours(1));
+        var nextDay = new DateTimeOffset(2026, 12, 18, 8, 0, 0, TimeSpan.FromHours(1));
+
+        Assert.False(restarted.ShouldShow(sameDayLater, muted: false));
+        Assert.True(restarted.ShouldShow(nextDay, muted: false));
+    }
 }

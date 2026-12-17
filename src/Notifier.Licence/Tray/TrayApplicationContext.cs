@@ -45,7 +45,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly SettingsStore _settingsStore;
     private readonly ChangeDetector _detector = new();
     private readonly DateRolloverWatcher _rollover;
-    private readonly MorningSummaryPolicy _morningSummary = new(MorningSummaryStart);
+    private readonly AppStateStore _stateStore;
+    private readonly MorningSummaryPolicy _morningSummary;
     private readonly System.Windows.Forms.Timer _scheduleTimer;
     private readonly SynchronizationContext _uiContext;
     private readonly SemaphoreSlim _pollLock = new(1, 1);
@@ -98,10 +99,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         _api = new NotificationApiClient(_httpClient);
         _rollover = new DateRolloverWatcher(() => DateTimeOffset.Now);
-        _history = new NotificationHistory(Path.Combine(
+        var appDataDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "LicenceNotifier",
-            "history.json"));
+            "LicenceNotifier");
+        _history = new NotificationHistory(Path.Combine(appDataDirectory, "history.json"));
+        _stateStore = new AppStateStore(Path.Combine(appDataDirectory, "state.json"));
+        _morningSummary = new MorningSummaryPolicy(MorningSummaryStart, _stateStore.Load().MorningSummaryShownDate);
         _scheduleTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         _scheduleTimer.Tick += (_, _) => UpdateScheduleLabel();
 
@@ -551,7 +554,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                         $"Novih licenci kojima danas ističe važnost: {result.NewCount} (ukupno {result.Count}).",
                         result.TargetUrl);
                     if (shown && _settings.MorningSummaryEnabled && _morningSummary.IsAfterStart(now))
-                        _morningSummary.MarkShown(now);
+                        MarkMorningSummaryShown(now);
                 }
             }
             else
@@ -590,12 +593,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!_morningSummary.ShouldShow(now, muted))
             return;
 
-        var shown = ShowToast(AppTitle, $"Danas ističe licenci: {count}.", _lastTargetUrl);
+        var shown = ShowToast(AppTitle, $"Jutarnji pregled: danas ističe licenci: {count}.", _lastTargetUrl);
         if (shown)
         {
-            _morningSummary.MarkShown(now);
+            MarkMorningSummaryShown(now);
             AppLog.Write($"Jutarnji pregled prikazan count={count}");
         }
+    }
+
+    private void MarkMorningSummaryShown(DateTimeOffset now)
+    {
+        _morningSummary.MarkShown(now);
+        _stateStore.Save(new AppState { MorningSummaryShownDate = _morningSummary.ShownDate });
     }
 
     // ---------- Meni akcije ----------
