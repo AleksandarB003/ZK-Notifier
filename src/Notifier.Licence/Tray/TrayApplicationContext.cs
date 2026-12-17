@@ -547,6 +547,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 .AddText(title)
                 .AddText(message)
                 .Show();
+            AppLog.Write($"Toast prikazan: {message}");
         }
         catch (Exception ex)
         {
@@ -561,9 +562,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             var args = ToastArguments.Parse(e.Argument);
             if (args.TryGetValue("url", out string? url) && !string.IsNullOrWhiteSpace(url))
+            {
+                AppLog.Write($"Toast kliknut: {url}");
                 OpenUrl(url);
+            }
             else
+            {
                 OpenUrl(_lastTargetUrl);
+            }
         }
         catch (Exception ex)
         {

@@ -28,14 +28,14 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Obrada nedostupnosti servera | Status „Server nedostupan“, siva ikonica `!`, bez lažnih notifikacija, prethodno stanje se čuva |
 | Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“ (interval kroz sate, minute i sekunde), čuva se u `settings.json`, primenjuje se odmah |
 | Osvežavanje / provera po zahtevu | Meni „Osveži sada“ |
-| Automatski start sa Windows-om | Checkbox u Podešavanjima → `HKCU\...\Run` (bez admin prava) |
+| Automatski start sa Windows-om | Checkbox u Podešavanjima (podrazumevano uključeno) → `HKCU\...\Run` (bez admin prava) |
 | Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
 | Test notifikacije | Meni „Test notifikacije“ odmah prikaže probni toast |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
 | Boje ikonice | 0 = zelena, 1-9 = plava, 10+ = crvena; greška `!`; pauza `II` |
 | Lokalni log | `%AppData%\LicenceNotifier\logs\licence-notifier.log` + meni „Otvori log“ |
 | Utišaj notifikacije | 15/30 min, 1/2/4/8 sati, „Prilagođeno...“ (dani, sati i minuti odjednom, do 365 dana) i „Uključi notifikacije“ |
-| Jutarnji pregled (opciono) | Checkbox u Podešavanjima; najviše jednom dnevno posle 08:00 |
+| Jutarnji pregled | Checkbox u Podešavanjima (podrazumevano uključeno); najviše jednom dnevno posle 08:00 |
 
 ---
 
@@ -170,8 +170,8 @@ U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje st
 
 ### 6.8 Podešavanja
 - **URL** servisa i **interval** (unos kroz sate, minute i sekunde; od 5 sekundi do 24 sata; u JSON-u se čuva kao `IntervalSeconds`): čuvaju se u `%AppData%\LicenceNotifier\settings.json`.
-- **Auto-start**: checkbox upisuje/briše `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"…\LicenceNotifier.exe"` (bez admin prava). Usklađuje se i na startu aplikacije.
-- **Jutarnji pregled**: opciono, podrazumevano isključeno.
+- **Auto-start** (podrazumevano uključeno): checkbox upisuje/briše `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"…\LicenceNotifier.exe"` (bez admin prava). Usklađuje se i na startu aplikacije.
+- **Jutarnji pregled** (podrazumevano uključeno): opciono, može da se isključi u Podešavanjima.
 
 Interval i URL **nisu** deo odgovora servera.
 
@@ -210,8 +210,8 @@ Primer `settings.json`:
 {
   "BaseUrl": "http://localhost:5170",
   "IntervalSeconds": 60,
-  "StartWithWindows": false,
-  "MorningSummaryEnabled": false
+  "StartWithWindows": true,
+  "MorningSummaryEnabled": true
 }
 ```
 
