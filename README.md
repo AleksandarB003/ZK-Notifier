@@ -248,6 +248,27 @@ Build:
 dotnet build Notifier.sln
 ```
 
+### Release: jedan `.exe` za deljenje
+
+Za korisnike koji nemaju instaliran .NET pravi se self-contained single-file Release build (jedan `LicenceNotifier.exe` od ~74 MB, radi na Windows 10/11 bez instalacije):
+
+```powershell
+dotnet publish src\Notifier.Licence\Notifier.Licence.csproj `
+  -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true `
+  -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
+  -p:DebugType=none `
+  -o publish\win-x64
+```
+
+Rezultat je jedan fajl: `publish\win-x64\LicenceNotifier.exe` (`publish/` je u `.gitignore`, ne komituje se).
+
+- Na GitHub-u se napravi **Release** (npr. tag `v1.0.0`) i na njega se uploaduje `LicenceNotifier.exe`; u README se doda link za download.
+- `.exe` ima metadata: proizvod/opis „Licence Notifier“, autor „Dusan Slankamenac“, verzija `1.0.0`, ikonicu `Assets/app.ico`; u Task Manageru se prikazuje kao „Licence Notifier“.
+- Napomena: podrazumevani `BaseUrl` je `http://localhost:5170` (mock, koji se ne deli). Na tuđem računaru se u Podešavanjima upiše prava adresa servisa.
+- Nepotpisan `.exe` može da izazove SmartScreen upozorenje; potpisivanje koda zahteva sertifikat.
+
 ---
 
 ## 9. Ručno testiranje

@@ -1,5 +1,4 @@
 using System.IO;
-using System.Reflection;
 using Microsoft.Win32;
 
 namespace Notifier.Licence.Settings;
@@ -54,6 +53,6 @@ public static class AutoStartManager
             return processPath;
         }
 
-        return Path.ChangeExtension(Assembly.GetExecutingAssembly().Location, ".exe");
+        return Path.Combine(AppContext.BaseDirectory, "LicenceNotifier.exe");
     }
 }
