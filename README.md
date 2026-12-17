@@ -72,7 +72,6 @@ Notifier.sln
 │  └─ Notifier.MockApi/                  # mock server za Licence → src/Notifier.MockApi/README.md
 ├─ tests/Notifier.Licence.Tests/         # xUnit testovi (Licence logika + Licence mock)
 └─ .github/
-   ├─ CODEOWNERS
    └─ workflows/
       ├─ ci.yml                         # build + test na push/PR
       └─ release.yml                    # na tag v*: publish LicenceNotifier.exe i GitHub Release
@@ -108,7 +107,6 @@ Detaljna uputstva za Licence (podešavanja, mock rute, release, ručno testiranj
 
 - `main`: stabilna grana.
 - `dusan-dev`: razvojna grana sa commitovima; izmene ulaze u `main` kroz Pull Request.
-- `.github/CODEOWNERS` pokriva `src/Notifier.Licence/`, `src/Notifier.MockApi/` i testove.
 - `.github/workflows/ci.yml`: na push/PR radi `dotnet build` + `dotnet test`.
 - `.github/workflows/release.yml`: na push tag-a `v*` (npr. `v1.0.0`) pokrene testove, publikuje self-contained single-file `LicenceNotifier.exe` i napravi GitHub Release sa tim fajlom.
 - Ručni release nije potreban: dovoljno je `git tag v1.0.0` i `git push origin v1.0.0`.

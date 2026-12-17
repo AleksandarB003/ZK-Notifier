@@ -57,7 +57,6 @@ Notifier.sln
 ├─ Directory.Build.props                 # zajednički build property-ji (Nullable, ImplicitUsings...)
 ├─ README.md
 ├─ .github/
-│  ├─ CODEOWNERS
 │  └─ workflows/
 │     ├─ ci.yml                         # build + test na push/PR
 │     └─ release.yml                    # na tag v*: publish single-file exe i GitHub Release
