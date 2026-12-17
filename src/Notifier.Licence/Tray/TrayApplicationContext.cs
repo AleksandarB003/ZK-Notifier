@@ -34,6 +34,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _muteStatusItem;
     private readonly ToolStripMenuItem _pauseItem;
     private readonly ToolStripMenuItem _historyItem;
+    private readonly ToolStripMenuItem _disableNotificationsItem;
+    private readonly ToolStripMenuItem _enableNotificationsItem;
     private readonly List<NotificationHistoryEntry> _recentNotifications = new();
     private readonly HttpClient _httpClient;
     private readonly NotificationApiClient _api;
@@ -141,8 +143,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         mute8h.Click += (_, _) => Mute(TimeSpan.FromHours(8));
         var muteCustom = new ToolStripMenuItem("Prilagođeno...") { Image = MenuIcons.Glyph("\uE70F") };
         muteCustom.Click += (_, _) => OpenMuteDialog();
-        var unmute = new ToolStripMenuItem("Uključi notifikacije") { Image = MenuIcons.Glyph("\uE767") };
-        unmute.Click += (_, _) => Unmute();
+        _disableNotificationsItem = new ToolStripMenuItem("Isključi notifikacije (trajno)") { Image = MenuIcons.Glyph("\uE74F") };
+        _disableNotificationsItem.Click += (_, _) => DisableNotificationsPermanently();
+        _enableNotificationsItem = new ToolStripMenuItem("Uključi notifikacije") { Image = MenuIcons.Glyph("\uE767") };
+        _enableNotificationsItem.Click += (_, _) => EnableNotifications();
 
         muteMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
@@ -155,7 +159,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             new ToolStripSeparator(),
             muteCustom,
             new ToolStripSeparator(),
-            unmute
+            _disableNotificationsItem,
+            _enableNotificationsItem
         });
 
         var settingsItem = new ToolStripMenuItem("Podešavanja...") { Image = MenuIcons.Glyph("\uE713") };
@@ -202,6 +207,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!_settings.NotificationsEnabled)
             ClearWindowsToastHistory();
 
+        UpdateMuteUi();
         AppLog.Write("Aplikacija pokrenuta");
         _loopTask = Task.Run(() => PollingLoopAsync(_lifetimeCts.Token));
     }
@@ -753,25 +759,99 @@ internal sealed class TrayApplicationContext : ApplicationContext
             Mute(duration);
     }
 
-    private void Unmute()
+    private void DisableNotificationsPermanently()
     {
+        if (!_settings.NotificationsEnabled)
+            return;
+
+        if (!TrySaveNotificationsEnabled(false))
+            return;
+
         _muteUntil = null;
-        AppLog.Write("Notifikacije ponovo uključene");
+        AppLog.Write("Notifikacije trajno isključene");
+        ClearWindowsToastHistory();
         UpdateMuteUi();
+    }
+
+    private void EnableNotifications()
+    {
+        var changed = false;
+
+        if (!_settings.NotificationsEnabled)
+        {
+            if (!TrySaveNotificationsEnabled(true))
+                return;
+            AppLog.Write("Notifikacije trajno uključene");
+            changed = true;
+        }
+
+        if (_muteUntil is not null)
+        {
+            _muteUntil = null;
+            AppLog.Write("Notifikacije ponovo uključene");
+            changed = true;
+        }
+
+        if (changed)
+            UpdateMuteUi();
+    }
+
+    private bool TrySaveNotificationsEnabled(bool enabled)
+    {
+        var updated = new AppSettings
+        {
+            BaseUrl = _settings.BaseUrl,
+            IntervalSeconds = _settings.IntervalSeconds,
+            StartWithWindows = _settings.StartWithWindows,
+            MorningSummaryEnabled = _settings.MorningSummaryEnabled,
+            NotificationsEnabled = enabled
+        };
+
+        try
+        {
+            _settingsStore.Save(updated);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"Greska pri cuvanju podesavanja: {ex.Message}");
+            MessageBox.Show(
+                "Greška pri čuvanju podešavanja: " + ex.Message,
+                AppTitle,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
+
+        _settings = updated;
+        return true;
     }
 
     private void UpdateMuteUi()
     {
-        if (_muteUntil is { } until && until > DateTimeOffset.Now)
+        var now = DateTimeOffset.Now;
+        var permanentlyOff = !_settings.NotificationsEnabled;
+        var muted = _muteUntil is { } until && until > now;
+
+        if (!muted)
+            _muteUntil = null;
+
+        if (permanentlyOff)
         {
             _muteStatusItem.Visible = true;
-            _muteStatusItem.Text = $"Notifikacije utišane do {FormatMuteUntil(until)}";
+            _muteStatusItem.Text = "Notifikacije trajno isključene";
+        }
+        else if (muted)
+        {
+            _muteStatusItem.Visible = true;
+            _muteStatusItem.Text = $"Notifikacije utišane do {FormatMuteUntil(_muteUntil!.Value)}";
         }
         else
         {
-            _muteUntil = null;
             _muteStatusItem.Visible = false;
         }
+
+        _disableNotificationsItem.Enabled = !permanentlyOff;
+        _enableNotificationsItem.Enabled = permanentlyOff || muted;
     }
 
     private static string FormatMuteUntil(DateTimeOffset until)
@@ -823,6 +903,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!window.Result.NotificationsEnabled)
             ClearWindowsToastHistory();
 
+        UpdateMuteUi();
         RequestImmediateRefresh();
     }
 
