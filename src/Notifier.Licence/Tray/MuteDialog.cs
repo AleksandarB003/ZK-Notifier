@@ -1,71 +1,58 @@
 using System.Windows;
 using System.Windows.Controls;
 using Button = System.Windows.Controls.Button;
-using ComboBox = System.Windows.Controls.ComboBox;
 using MessageBox = System.Windows.MessageBox;
 using TextBox = System.Windows.Controls.TextBox;
 
 namespace Notifier.Licence.Tray;
 
 /// <summary>
-/// Dijalog za prilagođeno trajanje utišavanja notifikacija (minuta ili sati).
+/// Dijalog za prilagođeno trajanje utišavanja notifikacija.
+/// Unose se dani, sati i minuti odjednom i sabiraju se.
 /// </summary>
 internal sealed class MuteDialog : Window
 {
-    private const int MaxMinutes = 7 * 24 * 60;
-    private const int MaxHours = 7 * 24;
+    private const int MaxTotalDays = 365;
 
-    private readonly TextBox _amountBox;
-    private readonly ComboBox _unitBox;
+    private readonly TextBox _daysBox;
+    private readonly TextBox _hoursBox;
+    private readonly TextBox _minutesBox;
 
     public TimeSpan? Result { get; private set; }
 
     public MuteDialog()
     {
         Title = "Utišaj notifikacije: prilagođeno";
-        Width = 390;
-        Height = 190;
+        Width = 460;
+        Height = 235;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.White;
 
         var grid = new Grid { Margin = new Thickness(16) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var label = new TextBlock
+        var fields = new StackPanel
         {
-            Text = "Trajanje:",
-            VerticalAlignment = System.Windows.VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 12)
+            Orientation = System.Windows.Controls.Orientation.Horizontal
         };
+        fields.Children.Add(CreateField("Dani", "0", out _daysBox));
+        fields.Children.Add(CreateField("Sati", "0", out _hoursBox));
+        fields.Children.Add(CreateField("Minuti", "30", out _minutesBox));
+        Grid.SetRow(fields, 0);
+        grid.Children.Add(fields);
 
-        _amountBox = new TextBox
+        var hint = new TextBlock
         {
-            Text = "30",
-            Width = 80,
-            Margin = new Thickness(0, 0, 8, 12),
-            Padding = new Thickness(4, 3, 4, 3)
-        };
-
-        _unitBox = new ComboBox
-        {
-            Width = 100,
+            Text = "Dani, sati i minuti se sabiraju. Maksimalno 365 dana.",
+            Foreground = System.Windows.Media.Brushes.SlateGray,
+            FontSize = 12,
             Margin = new Thickness(0, 0, 0, 12)
         };
-        _unitBox.Items.Add("minuta");
-        _unitBox.Items.Add("sati");
-        _unitBox.SelectedIndex = 0;
-
-        Grid.SetColumn(label, 0);
-        Grid.SetRow(label, 0);
-        Grid.SetColumn(_amountBox, 1);
-        Grid.SetRow(_amountBox, 0);
-        Grid.SetColumn(_unitBox, 2);
-        Grid.SetRow(_unitBox, 0);
+        Grid.SetRow(hint, 1);
+        grid.Children.Add(hint);
 
         var buttons = new StackPanel
         {
@@ -96,41 +83,65 @@ internal sealed class MuteDialog : Window
         buttons.Children.Add(saveButton);
         buttons.Children.Add(cancelButton);
 
-        Grid.SetRow(buttons, 1);
-        Grid.SetColumnSpan(buttons, 3);
-
-        grid.Children.Add(label);
-        grid.Children.Add(_amountBox);
-        grid.Children.Add(_unitBox);
+        Grid.SetRow(buttons, 2);
         grid.Children.Add(buttons);
 
         Content = grid;
     }
 
+    private static StackPanel CreateField(string label, string defaultValue, out TextBox box)
+    {
+        var panel = new StackPanel { Width = 130, Margin = new Thickness(0, 0, 10, 0) };
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 4) });
+        box = new TextBox { Text = defaultValue, Padding = new Thickness(4, 3, 4, 3) };
+        panel.Children.Add(box);
+        return panel;
+    }
+
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(_amountBox.Text.Trim(), out var amount) || amount <= 0)
+        if (!TryReadNonNegative(_daysBox, out var days) ||
+            !TryReadNonNegative(_hoursBox, out var hours) ||
+            !TryReadNonNegative(_minutesBox, out var minutes))
         {
-            ShowWarning("Unesi ceo broj veći od 0.");
+            ShowWarning("Dani, sati i minuti moraju biti nenegativni celi brojevi.");
             return;
         }
 
-        var isHours = _unitBox.SelectedIndex == 1;
-        if (isHours && amount > MaxHours)
+        if (hours > 23 || minutes > 59)
         {
-            ShowWarning("Maksimalno trajanje je 7 dana (168 sati).");
+            ShowWarning("Sati moraju biti između 0 i 23, a minuti između 0 i 59.");
             return;
         }
 
-        if (!isHours && amount > MaxMinutes)
+        var duration = new TimeSpan(days, hours, minutes, 0);
+        if (duration <= TimeSpan.Zero)
         {
-            ShowWarning("Maksimalno trajanje je 7 dana (10080 minuta).");
+            ShowWarning("Trajanje mora biti veće od 0.");
             return;
         }
 
-        Result = isHours ? TimeSpan.FromHours(amount) : TimeSpan.FromMinutes(amount);
+        if (duration > TimeSpan.FromDays(MaxTotalDays))
+        {
+            ShowWarning($"Maksimalno trajanje je {MaxTotalDays} dana.");
+            return;
+        }
+
+        Result = duration;
         DialogResult = true;
         Close();
+    }
+
+    private static bool TryReadNonNegative(TextBox box, out int value)
+    {
+        var text = box.Text.Trim();
+        if (text.Length == 0)
+        {
+            value = 0;
+            return true;
+        }
+
+        return int.TryParse(text, out value) && value >= 0;
     }
 
     private void ShowWarning(string message)
