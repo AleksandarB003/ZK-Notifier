@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using Notifier.Licence.Api;
 using Notifier.Licence.Logic;
 using Notifier.Licence.Models;
@@ -17,6 +20,7 @@ namespace Notifier.Licence.Tray;
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private const string AppTitle = "Licence Notifier";
+    private const int MaxItemIds = 10_000;
 
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu;
@@ -31,13 +35,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly SemaphoreSlim _pollLock = new(1, 1);
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly object _delayLock = new();
+    private readonly Task _loopTask;
 
     private volatile AppSettings _settings;
+    private volatile bool _wakeRequested;
     private Icon? _currentIcon;
     private CancellationTokenSource? _delayCts;
     private int? _lastCount;
     private string _lastTargetUrl = string.Empty;
+    private int _consecutiveFailures;
+    private int? _shownIconCount;
+    private bool _shownIconIsError;
+    private bool _iconInitialized;
     private bool _exiting;
+    private bool _disposed;
 
     public TrayApplicationContext()
     {
@@ -47,14 +58,23 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ? SettingsStore.Normalize(loaded)
             : new AppSettings();
 
+        // Uskladi Windows auto-start sa sačuvanim podešavanjem (npr. ako se exe pomerio).
+        try
+        {
+            AutoStartManager.SetEnabled(_settings.StartWithWindows);
+        }
+        catch
+        {
+            // registry nije kritičan za rad aplikacije
+        }
+
         _uiContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         _api = new NotificationApiClient(_httpClient);
         _rollover = new DateRolloverWatcher(() => DateTimeOffset.Now);
 
         _icon = new NotifyIcon { Visible = true, Text = AppTitle };
-        _currentIcon = TrayIconFactory.Create(null);
-        _icon.Icon = _currentIcon;
+        UpdateIcon(null, false);
 
         _countItem = new ToolStripMenuItem("Broj licenci: -") { Enabled = false };
         _statusItem = new ToolStripMenuItem("Provera nije izvršena") { Enabled = false };
@@ -88,7 +108,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _icon.BalloonTipClicked += (_, _) => OpenUrl(_lastTargetUrl);
         _icon.DoubleClick += (_, _) => OpenUrl(_lastTargetUrl);
 
-        _ = Task.Run(() => PollingLoopAsync(_lifetimeCts.Token));
+        // Posle sleep/resume i vraćanja mreže ne čekamo interval, odmah proveravamo.
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+
+        _loopTask = Task.Run(() => PollingLoopAsync(_lifetimeCts.Token));
     }
 
     // ---------- Polling ----------
@@ -97,9 +121,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         while (!token.IsCancellationRequested)
         {
+            _wakeRequested = false;
+            PollResult? result = null;
+
             try
             {
-                await RefreshAsync(token).ConfigureAwait(false);
+                result = await RefreshAsync(token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -110,12 +137,21 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 // RefreshAsync već hvata greške; ovo je samo zaštita za loop.
             }
 
-            var interval = Math.Clamp(
-                _settings.IntervalSeconds,
-                SettingsStore.MinIntervalSeconds,
-                SettingsStore.MaxIntervalSeconds);
-            var delay = TimeSpan.FromSeconds(interval);
+            if (result is not null)
+            {
+                if (result.IsSuccess)
+                    _consecutiveFailures = 0;
+                else
+                    _consecutiveFailures = Math.Min(_consecutiveFailures + 1, 3);
+            }
 
+            if (token.IsCancellationRequested)
+                break;
+
+            if (_wakeRequested)
+                continue; // zahtev za trenutnu proveru je stigao dok je provera bila u toku
+
+            var delay = ComputeDelay();
             var delayCts = CancellationTokenSource.CreateLinkedTokenSource(token);
             lock (_delayLock)
                 _delayCts = delayCts;
@@ -126,7 +162,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                // podešavanja su promenjena → odmah nova provera
+                // podešavanja / resume / mreža → odmah nova provera
             }
             catch (OperationCanceledException)
             {
@@ -144,11 +180,40 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    /// <summary>
+    /// Interval iz podešavanja, sa backoff-om kad server nije dostupan i ±10% jitter-a.
+    /// </summary>
+    private TimeSpan ComputeDelay()
+    {
+        var baseInterval = Math.Clamp(
+            _settings.IntervalSeconds,
+            SettingsStore.MinIntervalSeconds,
+            SettingsStore.MaxIntervalSeconds);
+
+        var backoffFactor = _consecutiveFailures switch
+        {
+            <= 0 => 1,
+            1 => 2,
+            2 => 4,
+            _ => 8
+        };
+
+        var jitter = 0.9 + Random.Shared.NextDouble() * 0.2;
+        var seconds = Math.Clamp(
+            baseInterval * backoffFactor * jitter,
+            SettingsStore.MinIntervalSeconds,
+            SettingsStore.MaxIntervalSeconds);
+
+        return TimeSpan.FromSeconds(seconds);
+    }
+
     private async Task RefreshNowAsync()
     {
         try
         {
-            await RefreshAsync(_lifetimeCts.Token);
+            var result = await RefreshAsync(_lifetimeCts.Token);
+            if (result.IsSuccess)
+                _consecutiveFailures = 0;
         }
         catch (OperationCanceledException)
         {
@@ -175,7 +240,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
                     .GetLicenceNotificationsAsync(settings.BaseUrl, cancellationToken)
                     .ConfigureAwait(false);
 
-                var newIds = _detector.Process(payload.ItemIds ?? Array.Empty<long>());
+                // Ako su podešavanja promenjena dok je zahtev bio u toku, ignoriši zastareo odgovor.
+                if (!ReferenceEquals(settings, _settings))
+                    return Fail(PollStatus.Error, "Podešavanja su promenjena u toku provere.", checkedAt);
+
+                var ids = payload.ItemIds ?? Array.Empty<long>();
+
+                if (payload.Count < 0)
+                    throw new InvalidDataException("Server je vratio negativan count.");
+                if (ids.Count > MaxItemIds)
+                    throw new InvalidDataException("Server je vratio previše itemIds.");
+                if (ids.Count == 0 && payload.Count > 0)
+                    throw new InvalidDataException("Server je vratio count > 0 bez itemIds.");
+
+                var newIds = _detector.Process(ids);
 
                 result = new PollResult
                 {
@@ -209,7 +287,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             }
             catch (Exception ex)
             {
-                // neispravan JSON, nevalidan URL i sl.
+                // neispravan JSON, prevelik odgovor, nekonzistentan payload, nevalidan URL i sl.
                 result = Fail(PollStatus.Error, ex.Message, checkedAt);
             }
 
@@ -247,7 +325,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             _countItem.Text = $"Broj licenci: {result.Count}";
             _statusItem.Text = $"Poslednja provera: {result.CheckedAt:HH:mm:ss}";
-            SetIcon(TrayIconFactory.Create(result.Count));
+            UpdateIcon(result.Count, false);
             _icon.Text = Truncate($"{AppTitle}: {result.Count}", 63);
 
             if (result.NewCount > 0)
@@ -266,7 +344,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 ? $"Server nedostupan ({result.CheckedAt:HH:mm:ss})"
                 : $"Greška ({result.CheckedAt:HH:mm:ss})";
 
-            SetIcon(TrayIconFactory.Create(_lastCount, isError: true));
+            UpdateIcon(_lastCount, true);
             _icon.Text = Truncate(
                 AppTitle + (result.Status == PollStatus.ServerUnavailable
                     ? ": server nedostupan"
@@ -275,34 +353,65 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private void SetIcon(Icon icon)
+    /// <summary>
+    /// Ikonica se crta samo kada se promeni broj ili error stanje.
+    /// </summary>
+    private void UpdateIcon(int? count, bool isError)
     {
+        if (_iconInitialized && _shownIconCount == count && _shownIconIsError == isError)
+            return;
+
+        var icon = TrayIconFactory.Create(count, isError);
         var old = _currentIcon;
         _currentIcon = icon;
         _icon.Icon = icon;
         old?.Dispose();
+        _shownIconCount = count;
+        _shownIconIsError = isError;
+        _iconInitialized = true;
     }
 
     private void OpenSettings()
     {
         var window = new SettingsWindow(_settings);
-        if (window.ShowDialog() == true && window.Result is not null)
+        if (window.ShowDialog() != true || window.Result is null)
+            return;
+
+        try
         {
-            try
-            {
-                _settingsStore.Save(window.Result);
-                _settings = window.Result;
-                WakePollingLoop();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(
-                    "Greška pri čuvanju podešavanja: " + ex.Message,
-                    AppTitle,
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-            }
+            _settingsStore.Save(window.Result);
+            _settings = window.Result;
         }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                "Greška pri čuvanju podešavanja: " + ex.Message,
+                AppTitle,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return;
+        }
+
+        try
+        {
+            AutoStartManager.SetEnabled(window.Result.StartWithWindows);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                "Podešavanja su sačuvana, ali auto-start nije mogao da se upiše: " + ex.Message,
+                AppTitle,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+
+        RequestImmediateRefresh();
+    }
+
+    private void RequestImmediateRefresh()
+    {
+        _wakeRequested = true;
+        WakePollingLoop();
     }
 
     private void WakePollingLoop()
@@ -320,15 +429,38 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private void ExitApplication()
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+            RequestImmediateRefresh();
+    }
+
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        if (e.IsAvailable)
+            RequestImmediateRefresh();
+    }
+
+    private async void ExitApplication()
     {
         if (_exiting)
             return;
 
         _exiting = true;
+        _icon.Visible = false;
         _lifetimeCts.Cancel();
         WakePollingLoop();
-        _icon.Visible = false;
+
+        try
+        {
+            // Sačekaj loop (i in-flight HTTP) najviše 2 sekunde, pa izađi.
+            await Task.WhenAny(_loopTask, Task.Delay(TimeSpan.FromSeconds(2)));
+        }
+        catch
+        {
+            // zanemari pri izlasku
+        }
+
         ExitThread();
     }
 
@@ -360,8 +492,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_disposed)
         {
+            _disposed = true;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
             _icon.Visible = false;
             _icon.Dispose();
             _menu.Dispose();

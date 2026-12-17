@@ -3,18 +3,20 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Notifier.Licence.Settings;
 using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
 using MessageBox = System.Windows.MessageBox;
 using TextBox = System.Windows.Controls.TextBox;
 
 namespace Notifier.Licence.Tray;
 
 /// <summary>
-/// WPF prozor za podesavanje URL-a servisa i intervala provere.
+/// WPF prozor za podešavanje URL-a servisa, intervala provere i auto-start-a.
 /// </summary>
 public sealed class SettingsWindow : Window
 {
     private readonly TextBox _urlBox;
     private readonly TextBox _intervalBox;
+    private readonly CheckBox _autoStartBox;
 
     public AppSettings? Result { get; private set; }
 
@@ -22,7 +24,7 @@ public sealed class SettingsWindow : Window
     {
         Title = "Licence Notifier: Podešavanja";
         Width = 480;
-        Height = 245;
+        Height = 285;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.White;
@@ -30,6 +32,7 @@ public sealed class SettingsWindow : Window
         var grid = new Grid { Margin = new Thickness(16) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -69,6 +72,17 @@ public sealed class SettingsWindow : Window
         Grid.SetRow(_intervalBox, 1);
         Grid.SetColumn(_intervalBox, 1);
 
+        _autoStartBox = new CheckBox
+        {
+            Content = "Pokreni automatski sa Windows-om",
+            IsChecked = current.StartWithWindows,
+            VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        Grid.SetRow(_autoStartBox, 2);
+        Grid.SetColumn(_autoStartBox, 0);
+        Grid.SetColumnSpan(_autoStartBox, 2);
+
         var buttons = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -98,12 +112,13 @@ public sealed class SettingsWindow : Window
         buttons.Children.Add(saveButton);
         buttons.Children.Add(cancelButton);
 
-        Grid.SetRow(buttons, 2);
+        Grid.SetRow(buttons, 3);
         Grid.SetColumnSpan(buttons, 2);
         grid.Children.Add(urlLabel);
         grid.Children.Add(_urlBox);
         grid.Children.Add(intervalLabel);
         grid.Children.Add(_intervalBox);
+        grid.Children.Add(_autoStartBox);
         grid.Children.Add(buttons);
 
         Content = grid;
@@ -120,7 +135,8 @@ public sealed class SettingsWindow : Window
         var candidate = new AppSettings
         {
             BaseUrl = _urlBox.Text.Trim(),
-            IntervalSeconds = interval
+            IntervalSeconds = interval,
+            StartWithWindows = _autoStartBox.IsChecked == true
         };
 
         if (!SettingsStore.TryValidate(candidate, out var errors))

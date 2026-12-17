@@ -88,7 +88,8 @@ public sealed class SettingsStore
         return new AppSettings
         {
             BaseUrl = (settings.BaseUrl ?? string.Empty).Trim().TrimEnd('/'),
-            IntervalSeconds = settings.IntervalSeconds
+            IntervalSeconds = settings.IntervalSeconds,
+            StartWithWindows = settings.StartWithWindows
         };
     }
 }

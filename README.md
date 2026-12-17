@@ -20,6 +20,7 @@ Repo sadrži i mali **mock API** koji simulira `GET /api/notifications/licence` 
 | Obrada nedostupnosti servera | Status „Server nedostupan“, siva ikonica sa `!`, bez lažnih notifikacija, prethodno stanje se čuva |
 | Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“, čuva se u `%AppData%\LicenceNotifier\settings.json`, primenjuje se odmah |
 | Osvežavanje / provera po zahtevu | Meni „Osveži sada“ |
+| Automatski start sa Windows-om | Checkbox u Podešavanjima → `HKCU\...\Run` (ne traži admin prava) |
 
 ---
 
@@ -41,7 +42,8 @@ Notifier.sln
 │  │  │  └─ DateRolloverWatcher.cs # detekcija prelaska na novi dan
 │  │  ├─ Settings/
 │  │  │  ├─ AppSettings.cs
-│  │  │  └─ SettingsStore.cs       # load/save JSON + validacija
+│  │  │  ├─ SettingsStore.cs       # load/save JSON + validacija
+│  │  │  └─ AutoStartManager.cs    # HKCU Run key za start sa Windows-om
 │  │  └─ Tray/
 │  │     ├─ TrayApplicationContext.cs  # polling loop, meni, notifikacije, status
 │  │     ├─ TrayIconFactory.cs         # crta ikonicu sa brojem / !
@@ -68,7 +70,9 @@ Notifier.sln
 5. **Notifikacija**: ako ima novih ID-jeva, `NotifyIcon.ShowBalloonTip` prikazuje „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik (`BalloonTipClicked`) otvara `targetUrl` preko `Process.Start`.
 6. **Prelazak datuma**: u ponoć se kriterijum „danas ističe“ promeni, pa bi običan diff prijavio lažne „nove“ stavke. Zato prva provera novog dana samo postavi novi baseline bez notifikacije; sve što stvarno dođe kasnije tokom dana se normalno javlja.
 7. **Server nedostupan / greška**: `HttpRequestException`, timeout, `5xx`/`408`/`429` → `ServerUnavailable`; `4xx` i neispravan JSON → `Error`. U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje status, ikonica je siva sa `!`; kad se server vrati, detekcija nastavlja od poslednjeg uspešnog stanja.
-8. **Podešavanja**: URL i interval (5-86400 s). Čuvaju se u `%AppData%\LicenceNotifier\settings.json`; interval i URL nisu deo odgovora servera.
+8. **Podešavanja**: URL, interval (5-86400 s) i auto-start. Čuvaju se u `%AppData%\LicenceNotifier\settings.json`; interval i URL nisu deo odgovora servera.
+9. **Pouzdanost i optimizacije**: odgovor je ograničen na 1 MB i validira se (`count < 0`, previše ID-jeva, `count > 0` bez `itemIds`); tray ikonica se ponovo crta samo kad se broj/stanje promeni; posle sleep/resume i vraćanja mreže provera ide odmah; kad je server nedostupan interval se backoff-uje (2×, 4×, 8×) uz ±10% jitter; *Izlaz* sačeka polling loop uz timeout; rezultat za stari URL se ignoriše ako se URL promenio u toku provere.
+10. **Auto-start**: checkbox „Pokreni automatski sa Windows-om“ upisuje/briše vrednost `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (putanja do `LicenceNotifier.exe`).
 
 ---
 
@@ -158,6 +162,7 @@ dotnet build Notifier.sln
 5. **Server down:** `POST /dev/licence/availability?available=false` → „Server nedostupan“ bez lažnih notifikacija; `?available=true` → nastavlja.
 6. **Promena datuma:** ne treba čekati ponoć: logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha). Za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
 7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.
+8. **Auto-start:** *Podešavanja...* → štikliraj „Pokreni automatski sa Windows-om“ → u Registry Editoru (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) pojavi se `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
 
 ---
 
