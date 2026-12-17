@@ -53,7 +53,7 @@ internal static class TrayIconFactory
                     null => Color.FromArgb(15, 118, 110),
                     0 => Color.FromArgb(22, 163, 74),
                     >= HighCountThreshold => Color.FromArgb(220, 38, 38),
-                    _ => Color.FromArgb(234, 88, 12)
+                    _ => Color.FromArgb(224, 122, 31)
                 };
 
                 DrawBase(g, background);
