@@ -1,95 +1,84 @@
 # Licence Notifier
 
-Windows tray aplikacija koja obaveštava o licencama kojima **danas ističe važnost**.
-Repo sadrži i mali **mock API** koji simulira `GET /api/notifications/licence` da sve može da se razvija i testira bez pravog servera.
+Windows tray aplikacija koja obaveštava o licencama kojima **danas ističe važnost**, plus mali mock API koji simulira serverski endpoint za razvoj i testiranje.
 
 > Deo timskog zadatka (YuTeam). Ovaj repo pokriva **samo aplikaciju Licence** i njen mock endpoint; MiniBiz i ZK aplikacije rade kolege u svojim delovima.
 
 ---
 
-## Zahtevi → kako su rešeni
+## 1. Šta je projekat
+
+- **`Notifier.Licence`**: Windows aplikacija koja radi u system tray-u, periodično proverava `GET /api/notifications/licence`, prikazuje broj licenci koje ističu danas i obaveštava kada se pojavi nova licenca.
+- **`Notifier.MockApi`**: ASP.NET Core minimal API koji glumi server za vreme razvoja. Vraća istu JSON strukturu kao pravi servis i ima dodatne `/dev` rute za simulaciju promena i ispada.
+
+Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, već poredi `itemIds` između dve provere, pa se tako prepoznaje i situacija kada ukupan broj ostane isti a jedna licenca ode, druga dođe.
+
+---
+
+## 2. Zahtevi i kako su rešeni
 
 | Zahtev | Kako je urađeno |
 |---|---|
 | Rad u Windows system tray-u | `NotifyIcon` u `Tray/TrayApplicationContext.cs`, bez glavnog prozora |
-| Periodična provera licenci koje danas ističu | Polling loop na `IntervalSeconds` (podešavanje), poziva `/api/notifications/licence` |
+| Periodična provera licenci koje danas ističu | Polling loop na `IntervalSeconds`, poziva `/api/notifications/licence` |
 | Prikaz trenutnog broja licenci | Broj u tray ikonici + „Broj licenci: N“ u meniju |
-| Obaveštenje o novim stavkama | Balloon notifikacija samo za nove `itemIds` (ne za isti skup svaki put) |
-| Otvaranje stranice Licence | Klik na notifikaciju (ili meni/double-click) otvara `targetUrl` u browseru |
+| Obaveštenje o novim stavkama | Balloon notifikacija samo za nove `itemIds` (isti skup se ne ponavlja) |
+| Otvaranje stranice Licence | Klik na notifikaciju (ili meni / double-click) otvara `targetUrl` u browseru |
 | Obrada promene datuma preko noći | `DateRolloverWatcher`: prva provera novog dana je tiha (reset baseline-a) |
-| Obrada nedostupnosti servera | Status „Server nedostupan“, siva ikonica sa `!`, bez lažnih notifikacija, prethodno stanje se čuva |
-| Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“, čuva se u `%AppData%\LicenceNotifier\settings.json`, primenjuje se odmah |
+| Obrada nedostupnosti servera | Status „Server nedostupan“, siva ikonica `!`, bez lažnih notifikacija, prethodno stanje se čuva |
+| Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“, čuva se u `settings.json`, primenjuje se odmah |
 | Osvežavanje / provera po zahtevu | Meni „Osveži sada“ |
-| Automatski start sa Windows-om | Checkbox u Podešavanjima → `HKCU\...\Run` (ne traži admin prava) |
-| Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`, status „Provere pauzirane“) |
+| Automatski start sa Windows-om | Checkbox u Podešavanjima → `HKCU\...\Run` (bez admin prava) |
+| Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
 | Test notifikacije | Meni „Test notifikacije“ odmah prikaže probni toast |
 | Sledeća provera | Meni „Sledeća provera: HH:mm:ss“ |
-| Boje ikonice | 0 = zelena, 1-10 = plava, >10 = crvena; greška siva `!`; pauza siva `II` |
+| Boje ikonice | 0 = zelena, 1-10 = plava, >10 = crvena; greška `!`; pauza `II` |
 | Lokalni log | `%AppData%\LicenceNotifier\logs\licence-notifier.log` + meni „Otvori log“ |
-| Utišaj notifikacije | Meni „Utišaj notifikacije“ → 15 min / 30 min / 1 / 2 / 4 / 8 sati + „Prilagođeno...“ (minuta ili sati) + Uključi (bez toastova, broj se ažurira) |
-| Jutarnji pregled (opciono) | Checkbox u Podešavanjima; najviše jednom dnevno posle 08:00: „Danas ističe licenci: N.“ |
+| Utišaj notifikacije | 15/30 min, 1/2/4/8 sati, „Prilagođeno...“ (minuta/sati) i „Uključi notifikacije“ |
+| Jutarnji pregled (opciono) | Checkbox u Podešavanjima; najviše jednom dnevno posle 08:00 |
 
 ---
 
-## Struktura
+## 3. Struktura projekta
 
 ```
 Notifier.sln
-├─ src/
-│  ├─ Notifier.Licence/            # Windows tray aplikacija (WPF + NotifyIcon)
-│  │  ├─ Program.cs                # ulaz, single-instance mutex, pokretanje tray loop-a
-│  │  ├─ Models/
-│  │  │  ├─ NotificationPayload.cs # JSON model: count, itemIds, targetUrl
-│  │  │  └─ PollResult.cs          # rezultat jedne provere (Ok / ServerUnavailable / Error)
-│  │  ├─ Api/
-│  │  │  ├─ NotificationApiClient.cs
-│  │  │  └─ NotificationApiException.cs
-│  │  ├─ Logic/
-│  │  │  ├─ ChangeDetector.cs      # HashSet diff nad itemIds; baseline; Reset()
-│  │  │  └─ DateRolloverWatcher.cs # detekcija prelaska na novi dan
-│  │  ├─ Logging/
-│  │  │  └─ AppLog.cs              # lokalni log (rotacija na 1 MB)
-│  │  ├─ Settings/
-│  │  │  ├─ AppSettings.cs
-│  │  │  ├─ SettingsStore.cs       # load/save JSON + validacija
-│  │  │  └─ AutoStartManager.cs    # HKCU Run key za start sa Windows-om
-│  │  └─ Tray/
-│  │     ├─ TrayApplicationContext.cs  # polling loop, meni, notifikacije, status
-│  │     ├─ TrayIconFactory.cs         # crta ikonicu (boje po broju, !, II)
-│  │     ├─ SettingsWindow.cs          # WPF prozor za URL, interval, auto-start, jutarnji pregled
-│  │     └─ MuteDialog.cs              # WPF dijalog za prilagođeno utišavanje
-│  └─ Notifier.MockApi/            # mock server (ASP.NET Core minimal API)
-│     ├─ Program.cs                # endpointi + dev rute
-│     ├─ LicenceState.cs           # thread-safe stanje u memoriji
-│     └─ Properties/launchSettings.json
-├─ Directory.Build.props
-└─ README.md
+├─ Directory.Build.props                 # zajednički build property-ji (Nullable, ImplicitUsings...)
+├─ README.md
+├─ .github/CODEOWNERS
+└─ src/
+   ├─ Notifier.Licence/                  # Windows tray aplikacija (WPF + NotifyIcon)
+   │  ├─ Program.cs                      # ulaz, single-instance mutex, pokretanje tray loop-a
+   │  ├─ Models/
+   │  │  ├─ NotificationPayload.cs       # JSON model: count, itemIds, targetUrl
+   │  │  └─ PollResult.cs                # rezultat provere (Ok / ServerUnavailable / Error)
+   │  ├─ Api/
+   │  │  ├─ NotificationApiClient.cs     # HTTP GET + limit odgovora 1 MB + JSON deserijalizacija
+   │  │  └─ NotificationApiException.cs  # greška sa HTTP statusom
+   │  ├─ Logic/
+   │  │  ├─ ChangeDetector.cs            # HashSet diff nad itemIds; baseline; Reset()
+   │  │  └─ DateRolloverWatcher.cs       # detekcija prelaska na novi dan
+   │  ├─ Logging/
+   │  │  └─ AppLog.cs                    # lokalni log sa rotacijom na 1 MB
+   │  ├─ Settings/
+   │  │  ├─ AppSettings.cs               # BaseUrl, IntervalSeconds, StartWithWindows, MorningSummaryEnabled
+   │  │  ├─ SettingsStore.cs             # load/save JSON + validacija
+   │  │  └─ AutoStartManager.cs          # HKCU Run key za start sa Windows-om
+   │  └─ Tray/
+   │     ├─ TrayApplicationContext.cs    # polling loop, meni, notifikacije, status, sva stanja
+   │     ├─ TrayIconFactory.cs           # crta ikonicu (boje po broju, !, II)
+   │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval, auto-start, jutarnji pregled
+   │     └─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje
+   └─ Notifier.MockApi/                  # mock server (ASP.NET Core minimal API)
+      ├─ Program.cs                      # endpoint + /dev rute
+      ├─ LicenceState.cs                 # thread-safe stanje u memoriji
+      ├─ Properties/launchSettings.json  # http://localhost:5170
+      └─ appsettings*.json
 ```
 
 ---
 
-## Kako radi (tok)
-
-1. **Start**: `Program.Main` uzima mutex (sprečava duplo pokretanje), učitava podešavanja i pravi tray ikonicu (u početku neutralna `•`).
-2. **Polling loop** (`TrayApplicationContext.PollingLoopAsync`): odmah radi prvu proveru, pa čeka `IntervalSeconds`, pa ponovo. Kad se sačuvaju nova podešavanja, čekanje se prekida (`_delayCts.Cancel()`), pa nova provera kreće odmah.
-3. **Provera** (`RefreshAsync`): prvo `DateRolloverWatcher`: ako je novi dan, `ChangeDetector.Reset()`. Zatim `NotificationApiClient` radi `GET {BaseUrl}/api/notifications/licence`.
-4. **Detekcija novih stavki** (`ChangeDetector`):
-   - prva provera = **baseline** → ništa se ne prijavljuje;
-   - svaka sledeća: `newIds = currentIds − previousIds` (HashSet diff);
-   - zato radi i scenario `3 → 3` (npr. `#301` otišao, `#302` došao → javlja se `#302`), a iste stavke se ne ponavljaju.
-5. **Notifikacija**: ako ima novih ID-jeva, `NotifyIcon.ShowBalloonTip` prikazuje „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik (`BalloonTipClicked`) otvara `targetUrl` preko `Process.Start`.
-6. **Prelazak datuma**: u ponoć se kriterijum „danas ističe“ promeni, pa bi običan diff prijavio lažne „nove“ stavke. Zato prva provera novog dana samo postavi novi baseline bez notifikacije; sve što stvarno dođe kasnije tokom dana se normalno javlja.
-7. **Server nedostupan / greška**: `HttpRequestException`, timeout, `5xx`/`408`/`429` → `ServerUnavailable`; `4xx` i neispravan JSON → `Error`. U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje status, ikonica je siva sa `!`; kad se server vrati, detekcija nastavlja od poslednjeg uspešnog stanja.
-8. **Podešavanja**: URL, interval (5-86400 s) i auto-start. Čuvaju se u `%AppData%\LicenceNotifier\settings.json`; interval i URL nisu deo odgovora servera.
-9. **Pouzdanost i optimizacije**: odgovor je ograničen na 1 MB i validira se (`count < 0`, previše ID-jeva, `count > 0` bez `itemIds`); tray ikonica se ponovo crta samo kad se broj/stanje promeni; posle sleep/resume i vraćanja mreže provera ide odmah; kad je server nedostupan interval se backoff-uje (2×, 4×, 8×) uz ±10% jitter; *Izlaz* sačeka polling loop uz timeout; rezultat za stari URL se ignoriše ako se URL promenio u toku provere.
-10. **Auto-start**: checkbox „Pokreni automatski sa Windows-om“ upisuje/briše vrednost `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (putanja do `LicenceNotifier.exe`).
-11. **Pauza i utišavanje**: *Pauziraj provere* zaustavlja automatski polling (ručno *Osveži sada* i dalje radi); *Utišaj notifikacije* (15/30 min, 1/2/4/8 sati ili *Prilagođeno...* sa unosom minuta/sati, do 7 dana) samo preskače toastove (i jutarnji pregled), a provere, broj i ikonica rade normalno.
-12. **Jutarnji pregled**: ako je uključen, najviše jednom dnevno na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“; ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda.
-13. **Log i boje ikonice**: svaka provera se upisuje u lokalni log (status, count, new, error); ikonica menja boju po broju (zelena 0, plava 1-10, crvena >10), a siva `!`/`II` za grešku/pauzu.
-
----
-
-## API ugovor (Licence)
+## 4. API ugovor (Licence)
 
 ```
 GET /api/notifications/licence
@@ -109,11 +98,11 @@ GET /api/notifications/licence
 | `itemIds` | identifikatori pojedinačnih licenci |
 | `targetUrl` | stranica koja se otvara klikom |
 
-Kriterijum „danas ističe“ računa server (mock vraća zadati skup); aplikacija veruje podacima i prati šta je novo po `itemIds`.
+Kriterijum „danas ističe“ računa server; mock vraća zadati skup, a aplikacija prati šta je novo po `itemIds`.
 
 ---
 
-## Mock API: dev rute
+## 5. Mock API i dev rute
 
 Mock podrazumevano vraća `itemIds: [301]`, `targetUrl: https://example.com/licence`.
 Dev rute (nisu deo ugovora) služe za simulaciju:
@@ -140,7 +129,89 @@ Invoke-RestMethod -Method Post http://localhost:5170/dev/reset
 
 ---
 
-## Pokretanje
+## 6. Kako radi
+
+### 6.1 Pokretanje i single instance
+`Program.Main` uzima mutex (`Local\LicenceNotifier`) da spreči duplo pokretanje, učitava podešavanja i pravi tray ikonicu. Aplikacija nema glavni prozor; samo tray ikonicu i meni.
+
+### 6.2 Polling loop
+`TrayApplicationContext.PollingLoopAsync` odmah radi prvu proveru, pa čeka izračunati interval. Kad se sačuvaju podešavanja, posle sleep/resume-a ili vraćanja mreže, čekanje se prekida (`_delayCts.Cancel()`) i provera kreće odmah.
+
+- **Pauza:** kad je uključena, loop stoji i čeka; *Osveži sada* i dalje radi ručno.
+- **Backoff:** kad server nije dostupan, interval se množi (2×, 4×, 8×), a uspešna provera ga resetuje.
+- **Jitter:** ±10% na interval da više klijenata ne udara server u istom trenutku.
+
+### 6.3 Provera i validacija odgovora
+`NotificationApiClient` radi `GET {BaseUrl}/api/notifications/licence` sa timeout-om 10 s. Odgovor je ograničen na **1 MB** (proverava se `Content-Length` i stream čitanje), a payload se validira: `count >= 0`, najviše 10.000 `itemIds`, i ne sme `count > 0` uz prazan `itemIds`. Ako se URL promeni dok je zahtev u toku, zastareo rezultat se ignoriše.
+
+### 6.4 Detekcija novih stavki
+`ChangeDetector`:
+- prva provera je **baseline** → ništa se ne prijavljuje;
+- svaka sledeća: `newIds = currentIds − previousIds` (HashSet diff);
+- zato radi i scenario `3 → 3` (`#301` otišao, `#302` došao → javlja se `#302`), a iste stavke se ne ponavljaju.
+
+### 6.5 Notifikacija i klik
+Ako ima novih ID-jeva, `NotifyIcon.ShowBalloonTip` prikazuje „Novih licenci kojima danas ističe važnost: N (ukupno M).“. Klik (`BalloonTipClicked`) otvara `targetUrl` preko `Process.Start` (samo `http`/`https`).
+
+### 6.6 Prelazak datuma
+U ponoć se kriterijum „danas ističe“ promeni, pa bi običan diff prijavio lažne „nove“ stavke. Zato `DateRolloverWatcher` na prelasku dana poziva `ChangeDetector.Reset()`: prva provera novog dana je tiha, bez notifikacije; sve što stvarno dođe kasnije tokom dana se normalno javlja.
+
+### 6.7 Nedostupan server i druge greške
+- `HttpRequestException`, timeout, `5xx`/`408`/`429` → `ServerUnavailable`;
+- `4xx` (osim 408/429), neispravan JSON, prevelik/nekonzistentan odgovor → `Error`.
+
+U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje status, ikonica je siva `!`; kad se server vrati, detekcija nastavlja od poslednjeg uspešnog stanja.
+
+### 6.8 Podešavanja
+- **URL** servisa i **interval** (5-86400 s): čuvaju se u `%AppData%\LicenceNotifier\settings.json`.
+- **Auto-start**: checkbox upisuje/briše `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"…\LicenceNotifier.exe"` (bez admin prava). Usklađuje se i na startu aplikacije.
+- **Jutarnji pregled**: opciono, podrazumevano isključeno.
+
+Interval i URL **nisu** deo odgovora servera.
+
+### 6.9 Pauza, utišavanje, test, sledeća provera
+- **Pauziraj / Nastavi provere**: checkable stavka menija; pauza zaustavlja automatski polling, ikonica je siva `II`, status „Provere pauzirane“.
+- **Utišaj notifikacije**: 15 min, 30 min, 1, 2, 4, 8 sati ili **Prilagođeno...** (unos minuta/sati, do 7 dana). Dok je utišano, preskaču se toastovi i jutarnji pregled, ali provere, broj i ikonica rade normalno. U meniju piše „Notifikacije utišane do HH:mm“ (ili `dd.MM. HH:mm` ako je drugi dan).
+- **Test notifikacije**: odmah prikaže probni toast (radi i kad je utišano).
+- **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
+
+### 6.10 Jutarnji pregled
+Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda.
+
+### 6.11 Ikonica
+`TrayIconFactory` crta krug sa brojem: **0 = zelena**, **1-10 = plava**, **>10 = crvena**; greška = siva `!`; pauza = siva `II`. Ikonica se kešira i ponovo crta samo kad se promeni broj ili stanje.
+
+### 6.12 Log
+`AppLog` upisuje u `%AppData%\LicenceNotifier\logs\licence-notifier.log` (rotacija na 1 MB, `.old`). Linije sadrže vreme, status, `count`, `new` i error poruku, bez osetljivih podataka. Meni „Otvori log“ otvara fajl.
+
+### 6.13 Izlazak
+*Izlaz* otkazuje `CancellationToken`, prekida in-flight HTTP zahtev i sačeka polling loop najviše 2 sekunde pre gašenja.
+
+---
+
+## 7. Fajlovi na disku
+
+```
+%AppData%\LicenceNotifier\settings.json   # podešavanja
+%AppData%\LicenceNotifier\logs\licence-notifier.log      # log
+%AppData%\LicenceNotifier\logs\licence-notifier.log.old  # rotirani log
+HKCU\Software\Microsoft\Windows\CurrentVersion\Run\LicenceNotifier  # samo ako je auto-start uključen
+```
+
+Primer `settings.json`:
+
+```json
+{
+  "BaseUrl": "http://localhost:5170",
+  "IntervalSeconds": 60,
+  "StartWithWindows": false,
+  "MorningSummaryEnabled": false
+}
+```
+
+---
+
+## 8. Pokretanje
 
 Preduslov: Windows + .NET 8 SDK (radi i sa novijim SDK-om uz .NET 8 runtime).
 
@@ -166,26 +237,36 @@ dotnet build Notifier.sln
 
 ---
 
-## Ručno testiranje
+## 9. Ručno testiranje
 
-1. Pokreni mock i aplikaciju → u tray-u (strelica pored sata) pojavi se plava ikonica sa `1`, meni kaže „Broj licenci: 1“.
+1. Pokreni mock i aplikaciju → u tray-u (strelica pored sata) pojavi se plava ikonica sa `1`; meni kaže „Broj licenci: 1“.
 2. **Nova stavka, isti broj:** `POST /dev/licence/replace?remove=301&add=302` → sačekaj proveru ili *Osveži sada* → toast „Novih licenci… 1 (ukupno 1)“. Klik otvara `targetUrl`. Ponovi *Osveži sada* → nema nove notifikacije.
-3. **Dodavanje:** `POST /dev/licence/set` sa `[302,303]` → toast za 1 novu, broj u tray-u postaje 2.
-4. **Podešavanja:** meni → *Podešavanja...*; probaj nevalidan URL/interval (mora da odbije), pa promeni interval na 10 i URL na `http://localhost:5999` → ikonica siva sa `!`, „Server nedostupan“; vrati URL na `http://localhost:5170` → oporavak.
+3. **Dodavanje:** `POST /dev/licence/set` sa `{"itemIds":[302,303]}` → toast za 1 novu, broj u tray-u postaje 2.
+4. **Podešavanja:** meni → *Podešavanja...*; nevalidan URL/interval se odbijaju; interval 10 i URL `http://localhost:5999` → ikonica siva `!`, „Server nedostupan“; vrati URL na `http://localhost:5170` → oporavak.
 5. **Server down:** `POST /dev/licence/availability?available=false` → „Server nedostupan“ bez lažnih notifikacija; `?available=true` → nastavlja.
-6. **Promena datuma:** ne treba čekati ponoć: logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha). Za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
+6. **Promena datuma:** logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha); za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
 7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.
-8. **Auto-start:** *Podešavanja...* → štikliraj „Pokreni automatski sa Windows-om“ → u Registry Editoru (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) pojavi se `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
-9. **Pauza / test / sledeća provera:** u meniju uključi *Pauziraj provere* → ikonica postaje siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije* odmah prikaže toast; *Nastavi provere* odmah radi proveru.
+8. **Auto-start:** *Podešavanja...* → uključi „Pokreni automatski sa Windows-om“ → u Registry Editoru se pojavi `LicenceNotifier` = `"C:\...\LicenceNotifier.exe"`; isključi → nestane.
+9. **Pauza / test / sledeća provera:** *Pauziraj provere* → ikonica siva `II`, „Sledeća provera: pauzirano“; *Test notifikacije* odmah prikaže toast; *Nastavi provere* odmah radi proveru.
 10. **Utišavanje:** *Utišaj notifikacije → 30 minuta* (ili *Prilagođeno...* → npr. 2 sata) → u meniju piše „Notifikacije utišane do HH:mm“; novi ID ne pravi toast, ali broj/ikona se ažuriraju; *Uključi notifikacije* vraća toastove.
 11. **Boje ikonice:** sa mock-om postavi 0 stavki (`/dev/licence/set` sa `{"itemIds":[]}`) → zelena; 1-10 → plava; 11+ → crvena.
 12. **Jutarnji pregled:** uključi checkbox u Podešavanjima, sačekaj proveru posle 08:00 (ili pomeri sistemski sat) → toast „Danas ističe licenci: N.“ jednom dnevno.
-13. **Log:** meni → *Otvori log* → `%AppData%\LicenceNotifier\logs\licence-notifier.log` sadrži linije tipa `OK count=1 new=0`.
+13. **Log:** meni → *Otvori log* → fajl sadrži linije tipa `OK count=1 new=0` ili `ServerUnavailable error=...`.
 
 ---
 
-## GitHub / tim
+## 10. GitHub workflow
 
-- `src/Notifier.Licence/` i `src/Notifier.MockApi/` su ovaj (Dušanov) deo.
-- MiniBiz i ZK kolege dodaju kao svoje projekte; ugovor iz mejla za njih je isti, sa svojim endpointima (`/api/notifications/minibiz`, `/api/notifications/zk`).
-- `.github/CODEOWNERS` za sada pokriva samo foldere u ovom repou.
+- `main`: stabilna grana.
+- `dusan-dev`: razvojna grana sa commitovima; izmene ulaze u `main` kroz Pull Request.
+- `.github/CODEOWNERS` pokriva `src/Notifier.Licence/` i `src/Notifier.MockApi/`.
+
+---
+
+## 11. Ograničenja i napomene
+
+- MiniBiz i ZK Notifier nisu deo ovog repoa; kolege ih rade u svojim delovima; API ugovor za njih je isti, sa svojim endpointima (`/api/notifications/minibiz`, `/api/notifications/zk`).
+- Mock trenutno implementira samo `/api/notifications/licence`.
+- Nema poseban test projekat; logika je proverena kroz build i ručne scenarije iz sekcije 9.
+- `http` je dozvoljen pored `https` (zbog lokalnog mock-a).
+- Jutarnji pregled se pamti po sesiji (ne upisuje se u settings); pauza i utišavanje važe do izlaska iz aplikacije.
