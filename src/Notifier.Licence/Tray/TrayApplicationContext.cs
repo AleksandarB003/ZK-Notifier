@@ -105,16 +105,34 @@ internal sealed class TrayApplicationContext : ApplicationContext
         openItem.Click += (_, _) => OpenUrl(_lastTargetUrl);
 
         var muteMenu = new ToolStripMenuItem("Utišaj notifikacije");
+
+        var mute15m = new ToolStripMenuItem("15 minuta");
+        mute15m.Click += (_, _) => Mute(TimeSpan.FromMinutes(15));
+        var mute30m = new ToolStripMenuItem("30 minuta");
+        mute30m.Click += (_, _) => Mute(TimeSpan.FromMinutes(30));
         var mute1h = new ToolStripMenuItem("1 sat");
         mute1h.Click += (_, _) => Mute(TimeSpan.FromHours(1));
+        var mute2h = new ToolStripMenuItem("2 sata");
+        mute2h.Click += (_, _) => Mute(TimeSpan.FromHours(2));
         var mute4h = new ToolStripMenuItem("4 sata");
         mute4h.Click += (_, _) => Mute(TimeSpan.FromHours(4));
+        var mute8h = new ToolStripMenuItem("8 sati");
+        mute8h.Click += (_, _) => Mute(TimeSpan.FromHours(8));
+        var muteCustom = new ToolStripMenuItem("Prilagođeno...");
+        muteCustom.Click += (_, _) => OpenMuteDialog();
         var unmute = new ToolStripMenuItem("Uključi notifikacije");
         unmute.Click += (_, _) => Unmute();
+
         muteMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
+            mute15m,
+            mute30m,
             mute1h,
+            mute2h,
             mute4h,
+            mute8h,
+            new ToolStripSeparator(),
+            muteCustom,
             new ToolStripSeparator(),
             unmute
         });
@@ -538,8 +556,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void Mute(TimeSpan duration)
     {
         _muteUntil = DateTimeOffset.Now + duration;
-        AppLog.Write($"Notifikacije utišane do {_muteUntil:HH:mm}");
+        AppLog.Write($"Notifikacije utišane do {FormatMuteUntil(_muteUntil.Value)}");
         UpdateMuteUi();
+    }
+
+    private void OpenMuteDialog()
+    {
+        var dialog = new MuteDialog();
+        if (dialog.ShowDialog() == true && dialog.Result is { } duration)
+            Mute(duration);
     }
 
     private void Unmute()
@@ -554,13 +579,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_muteUntil is { } until && until > DateTimeOffset.Now)
         {
             _muteStatusItem.Visible = true;
-            _muteStatusItem.Text = $"Notifikacije utišane do {until:HH:mm}";
+            _muteStatusItem.Text = $"Notifikacije utišane do {FormatMuteUntil(until)}";
         }
         else
         {
             _muteUntil = null;
             _muteStatusItem.Visible = false;
         }
+    }
+
+    private static string FormatMuteUntil(DateTimeOffset until)
+    {
+        return until.Date == DateTimeOffset.Now.Date
+            ? until.ToString("HH:mm")
+            : until.ToString("dd.MM. HH:mm");
     }
 
     private void OpenSettings()
