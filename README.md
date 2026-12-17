@@ -26,7 +26,7 @@ Ključna ideja: aplikacija ne veruje `count` polju za detekciju novih stavki, ve
 | Otvaranje stranice Licence | Klik na notifikaciju (ili meni / double-click) otvara `targetUrl` u browseru |
 | Obrada promene datuma preko noći | `DateRolloverWatcher`: prva provera novog dana je tiha (reset baseline-a) |
 | Obrada nedostupnosti servera | Status „Server nedostupan“, siva ikonica `!`, bez lažnih notifikacija, prethodno stanje se čuva |
-| Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“, čuva se u `settings.json`, primenjuje se odmah |
+| Podešavanje intervala i URL-a | WPF prozor „Podešavanja...“ (interval kroz sate, minute i sekunde), čuva se u `settings.json`, primenjuje se odmah |
 | Osvežavanje / provera po zahtevu | Meni „Osveži sada“ |
 | Automatski start sa Windows-om | Checkbox u Podešavanjima → `HKCU\...\Run` (bez admin prava) |
 | Pauza provera | Meni „Pauziraj provere“ / „Nastavi provere“ (ikona siva `II`) |
@@ -70,7 +70,7 @@ Notifier.sln
    │     ├─ TrayIconFactory.cs           # crta tray ikonicu (boje po broju, !, II)
    │     ├─ MenuIcons.cs                 # ikonice za stavke tray menija (Segoe MDL2 Assets)
    │     ├─ AppIcon.cs                   # učitava app.ico za WPF prozore
-   │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval, auto-start, jutarnji pregled
+   │     ├─ SettingsWindow.cs            # WPF prozor za URL, interval (sati/minuta/sekundi), auto-start, jutarnji pregled
    │     └─ MuteDialog.cs                # WPF dijalog za prilagođeno utišavanje (dani/sati/minuti)
    └─ Notifier.MockApi/                  # mock server (ASP.NET Core minimal API)
       ├─ Program.cs                      # endpoint + /dev rute + /licence stranica
@@ -169,7 +169,7 @@ U ponoć se kriterijum „danas ističe“ promeni, pa bi običan diff prijavio 
 U oba slučaja: nema notifikacije, ne briše se prethodni skup, meni pokazuje status, ikonica je siva `!`; kad se server vrati, detekcija nastavlja od poslednjeg uspešnog stanja.
 
 ### 6.8 Podešavanja
-- **URL** servisa i **interval** (5-86400 s): čuvaju se u `%AppData%\LicenceNotifier\settings.json`.
+- **URL** servisa i **interval** (unos kroz sate, minute i sekunde; od 5 sekundi do 24 sata; u JSON-u se čuva kao `IntervalSeconds`): čuvaju se u `%AppData%\LicenceNotifier\settings.json`.
 - **Auto-start**: checkbox upisuje/briše `LicenceNotifier` u `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"…\LicenceNotifier.exe"` (bez admin prava). Usklađuje se i na startu aplikacije.
 - **Jutarnji pregled**: opciono, podrazumevano isključeno.
 
@@ -248,7 +248,7 @@ dotnet build Notifier.sln
 1. Pokreni mock i aplikaciju → u tray-u (strelica pored sata) pojavi se plava ikonica sa `1`; meni kaže „Broj licenci: 1“.
 2. **Nova stavka, isti broj:** `POST /dev/licence/replace?remove=301&add=302` → sačekaj proveru ili *Osveži sada* → toast „Novih licenci… 1 (ukupno 1)“. Klik otvara `http://localhost:5170/licence` (lokalnu demo stranicu sa brojem i ID-jevima). Ponovi *Osveži sada* → nema nove notifikacije.
 3. **Dodavanje:** `POST /dev/licence/set` sa `{"itemIds":[302,303]}` → toast za 1 novu, broj u tray-u postaje 2.
-4. **Podešavanja:** meni → *Podešavanja...*; nevalidan URL/interval se odbijaju; interval 10 i URL `http://localhost:5999` → ikonica siva `!`, „Server nedostupan“; vrati URL na `http://localhost:5170` → oporavak.
+4. **Podešavanja:** meni → *Podešavanja...*; nevalidan URL/interval se odbijaju; interval 0 sati, 0 minuta, 10 sekundi i URL `http://localhost:5999` → ikonica siva `!`, „Server nedostupan“; vrati URL na `http://localhost:5170` → oporavak.
 5. **Server down:** `POST /dev/licence/availability?available=false` → „Server nedostupan“ bez lažnih notifikacija; `?available=true` → nastavlja.
 6. **Promena datuma:** logika je u `DateRolloverWatcher` + `ChangeDetector.Reset()` (prva provera novog dana je tiha); za pravi test ostavi aplikaciju preko noći ili privremeno pomeri sistemski datum.
 7. **Perzistencija:** *Izlaz* pa ponovo pokreni → podešavanja su zapamćena.

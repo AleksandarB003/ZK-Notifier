@@ -10,13 +10,15 @@ using TextBox = System.Windows.Controls.TextBox;
 namespace Notifier.Licence.Tray;
 
 /// <summary>
-/// WPF prozor za podešavanje URL-a servisa, intervala provere, auto-start-a
-/// i jutarnjeg pregleda.
+/// WPF prozor za podešavanje URL-a servisa, intervala provere (sati/minuta/sekundi),
+/// auto-start-a i jutarnjeg pregleda.
 /// </summary>
 public sealed class SettingsWindow : Window
 {
     private readonly TextBox _urlBox;
-    private readonly TextBox _intervalBox;
+    private readonly TextBox _hoursBox;
+    private readonly TextBox _minutesBox;
+    private readonly TextBox _secondsBox;
     private readonly CheckBox _autoStartBox;
     private readonly CheckBox _morningSummaryBox;
 
@@ -26,8 +28,8 @@ public sealed class SettingsWindow : Window
     {
         Title = "Licence Notifier: Podešavanja";
         Icon = AppIcon.Load();
-        Width = 480;
-        Height = 330;
+        Width = 520;
+        Height = 390;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = System.Windows.Media.Brushes.White;
@@ -60,21 +62,30 @@ public sealed class SettingsWindow : Window
 
         var intervalLabel = new TextBlock
         {
-            Text = $"Interval provere (sekunde, {SettingsStore.MinIntervalSeconds}-{SettingsStore.MaxIntervalSeconds}):",
+            Text = "Interval provere (sati, minuta, sekundi):",
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 8, 12)
         };
-        _intervalBox = new TextBox
+
+        var totalSeconds = current.IntervalSeconds;
+        var hours = totalSeconds / 3600;
+        var minutes = totalSeconds % 3600 / 60;
+        var seconds = totalSeconds % 60;
+
+        var intervalFields = new StackPanel
         {
-            Text = current.IntervalSeconds.ToString(),
-            Margin = new Thickness(0, 0, 0, 12),
-            Padding = new Thickness(4, 3, 4, 3)
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 12)
         };
+        intervalFields.Children.Add(CreateIntervalField("Sati", hours.ToString(), out _hoursBox));
+        intervalFields.Children.Add(CreateIntervalField("Minuta", minutes.ToString(), out _minutesBox));
+        intervalFields.Children.Add(CreateIntervalField("Sekundi", seconds.ToString(), out _secondsBox));
+
         Grid.SetRow(intervalLabel, 1);
         Grid.SetColumn(intervalLabel, 0);
-        Grid.SetRow(_intervalBox, 1);
-        Grid.SetColumn(_intervalBox, 1);
+        Grid.SetRow(intervalFields, 1);
+        Grid.SetColumn(intervalFields, 1);
 
         _autoStartBox = new CheckBox
         {
@@ -132,7 +143,7 @@ public sealed class SettingsWindow : Window
         grid.Children.Add(urlLabel);
         grid.Children.Add(_urlBox);
         grid.Children.Add(intervalLabel);
-        grid.Children.Add(_intervalBox);
+        grid.Children.Add(intervalFields);
         grid.Children.Add(_autoStartBox);
         grid.Children.Add(_morningSummaryBox);
         grid.Children.Add(buttons);
@@ -140,11 +151,42 @@ public sealed class SettingsWindow : Window
         Content = grid;
     }
 
+    private static StackPanel CreateIntervalField(string label, string defaultValue, out TextBox box)
+    {
+        var panel = new StackPanel { Width = 100, Margin = new Thickness(0, 0, 10, 0) };
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 4), FontSize = 12 });
+        box = new TextBox { Text = defaultValue, Padding = new Thickness(4, 3, 4, 3) };
+        panel.Children.Add(box);
+        return panel;
+    }
+
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(_intervalBox.Text.Trim(), out var interval))
+        if (!TryReadNonNegative(_hoursBox, out var hours) ||
+            !TryReadNonNegative(_minutesBox, out var minutes) ||
+            !TryReadNonNegative(_secondsBox, out var seconds))
         {
-            ShowWarning("Interval mora biti ceo broj sekundi.");
+            ShowWarning("Sati, minuta i sekundi moraju biti nenegativni celi brojevi.");
+            return;
+        }
+
+        if (minutes > 59 || seconds > 59)
+        {
+            ShowWarning("Minuta i sekundi moraju biti između 0 i 59.");
+            return;
+        }
+
+        if (hours > 24)
+        {
+            ShowWarning("Sati mogu biti najviše 24.");
+            return;
+        }
+
+        var interval = hours * 3600 + minutes * 60 + seconds;
+        if (interval < SettingsStore.MinIntervalSeconds || interval > SettingsStore.MaxIntervalSeconds)
+        {
+            ShowWarning(
+                $"Interval mora biti između {SettingsStore.MinIntervalSeconds} sekundi i 24 sata.");
             return;
         }
 
@@ -165,6 +207,18 @@ public sealed class SettingsWindow : Window
         Result = SettingsStore.Normalize(candidate);
         DialogResult = true;
         Close();
+    }
+
+    private static bool TryReadNonNegative(TextBox box, out int value)
+    {
+        var text = box.Text.Trim();
+        if (text.Length == 0)
+        {
+            value = 0;
+            return true;
+        }
+
+        return int.TryParse(text, out value) && value >= 0;
     }
 
     private void ShowWarning(string message)
