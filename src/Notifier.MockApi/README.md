@@ -8,7 +8,7 @@ ASP.NET Core minimal API koji glumi server za vreme razvoja **Licence Notifier**
 
 ## 1. Pokretanje
 
-Preduslov: Windows + .NET 8 SDK. Iz korena repoa:
+Preduslov: Windows + .NET 10 SDK (LTS). Iz korena repoa:
 
 ```powershell
 dotnet run --project src/Notifier.MockApi

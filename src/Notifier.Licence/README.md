@@ -254,7 +254,7 @@ Primer `settings.json`:
 
 ## 8. Pokretanje
 
-Preduslov: Windows + .NET 8 SDK (radi i sa novijim SDK-om uz .NET 8 runtime).
+Preduslov: Windows + .NET 10 SDK (LTS).
 
 ```powershell
 # 1) mock server (mora da radi)
@@ -267,7 +267,7 @@ dotnet run --project src/Notifier.Licence
 Ili direktno izgrađen `.exe` (bez konzole):
 
 ```
-src\Notifier.Licence\bin\Debug\net8.0-windows10.0.19041.0\LicenceNotifier.exe
+src\Notifier.Licence\bin\Debug\net10.0-windows10.0.19041.0\LicenceNotifier.exe
 ```
 
 Build i testovi:
