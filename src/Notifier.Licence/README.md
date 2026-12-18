@@ -207,7 +207,7 @@ Interval i URL **nisu** deo odgovora servera.
 - **Notifikacije (N)**: podmeni u tray meniju sa istorijom poslatih notifikacija (najnovije prve, do 50): vreme, tekst i klik koji otvara `targetUrl`; sadrži i „Očisti istoriju“. Istorija se čuva u `%AppData%\LicenceNotifier\history.json` i preživljava restart. Tu se vide i sve test notifikacije, ne samo u Windows Action Center-u.
 - **Sledeća provera**: „Sledeća provera: HH:mm:ss“ ili „pauzirano“.
 - **Otvori stranicu licenci**: omogućeno je samo kada je `targetUrl` validan; prazan ili nevažeći URL se briše iz memorije (i kada se promeni `BaseUrl`).
-- **Windows obaveštenja / Proveri ažuriranja**: prva stavka otvara Windows stranicu obaveštenja (`ms-settings:notifications`), druga GitHub Releases stranicu projekta. Ako Windows potisne toast (Focus Assist, isključene notifikacije), aplikacija to ne može pouzdano da detektuje, pa je ovo najbrži put da se proveri sistemsko podešavanje.
+- **Otvori Windows obaveštenja**: otvara Windows stranicu obaveštenja (`ms-settings:notifications`). Ako Windows potisne toast (Focus Assist, isključene notifikacije), aplikacija to ne može pouzdano da detektuje, pa je ovo najbrži put da se proveri sistemsko podešavanje.
 
 ### 6.10 Jutarnji pregled
 Ako je uključen: najviše jednom dnevno, na prvoj uspešnoj proveri posle 08:00 prikaže „Jutarnji pregled: danas ističe licenci: N.“. Ako ta provera već ima novih stavki, ide normalna notifikacija umesto pregleda. Dan se označava kao „prikazan“ samo ako je toast zaista poslat (ne i kad su notifikacije isključene/utišane) i pamti se u `state.json`, pa se pregled ne ponavlja ni posle restarta aplikacije istog dana.
