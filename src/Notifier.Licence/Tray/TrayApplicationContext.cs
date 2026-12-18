@@ -224,12 +224,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         windowsNotificationsItem.Click += (_, _) => OpenWindowsNotificationSettings();
 
-        var updatesItem = new ToolStripMenuItem("Proveri ažuriranja")
-        {
-            Image = MenuIcons.Glyph("\uE896")
-        };
-        updatesItem.Click += (_, _) => OpenUrl("https://github.com/DusanSl/Notifier/releases/latest");
-
         var openLogItem = new ToolStripMenuItem("Otvori log") { Image = MenuIcons.Glyph("\uE8A5") };
         openLogItem.Click += (_, _) => OpenLog();
 
@@ -266,7 +260,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
             muteMenu,
             settingsItem,
             windowsNotificationsItem,
-            updatesItem,
             openLogItem,
             aboutItem,
             new ToolStripSeparator(),
