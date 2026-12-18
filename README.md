@@ -83,7 +83,7 @@ Kada se MiniBiz ili ZK projekat dodaju u repo, dobijaju svoj folder u `src/` i s
 
 ## 5. Pokretanje i razvoj
 
-Preduslov: Windows + .NET 8 SDK (radi i sa novijim SDK-om uz .NET 8 runtime).
+Preduslov: Windows + .NET 10 SDK (LTS).
 
 ```powershell
 # build cele solution
