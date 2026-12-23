@@ -117,6 +117,8 @@ app.MapPost("/dev/reset", (LicenceState state) =>
     return Results.Ok(new { reset = true });
 });
 
+app.MapZkEndpoints();
+
 app.Run();
 
 public sealed record NotificationResponse(int Count, IReadOnlyList<long> ItemIds, string TargetUrl);
