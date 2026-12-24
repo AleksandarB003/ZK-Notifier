@@ -5,6 +5,7 @@ using Notifier.Zk.Api;
 using Notifier.Zk.Logic;
 using Notifier.Zk.Models;
 using Notifier.Zk.Settings;
+using System.IO;
 
 namespace Notifier.Zk.Tray;
 
@@ -16,7 +17,9 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly CancellationTokenSource _cts = new();
     private readonly PollService _pollService;
-    private readonly AppSettings _settings;
+    private readonly SettingsStore _store = new(SettingsStore.DefaultPath);
+    private AppSettings _settings;
+    private SettingsWindow? _settingsWindow;
     private readonly NotifyIcon _icon;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly ToolStripMenuItem _countItem = new("Broj zadataka: -") { Enabled = false };
@@ -26,7 +29,7 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     public TrayApplicationContext()
     {
-        _settings = new SettingsStore(SettingsStore.DefaultPath).Load();
+        _settings = _store.Load();
         _pollService = new PollService(new NotificationApiClient(_http, EndpointPath), () => DateTimeOffset.Now);
 
         _openItem.Click += (_, _) => OpenUrl(_targetUrl);
@@ -37,6 +40,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Proveri sada", null, async (_, _) => await CheckAsync());
         menu.Items.Add(_openItem);
+        menu.Items.Add("Podešavanja", null, (_, _) => OpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Izlaz", null, (_, _) => ExitThread());
 
@@ -55,6 +59,37 @@ public sealed class TrayApplicationContext : ApplicationContext
         _timer.Tick += async (_, _) => await CheckAsync();
         _timer.Start();
 
+        _ = CheckAsync();
+    }
+
+    private void OpenSettings()
+    {
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_settings);
+        var saved = _settingsWindow.ShowDialog() == true;
+        var result = _settingsWindow.Result;
+        _settingsWindow = null;
+
+        if (!saved)
+            return;
+
+        try
+        {
+            _store.Save(result!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("Podešavanja nisu sačuvana: " + ex.Message, AppTitle);
+            return;
+        }
+
+        _settings = _store.Load();
+        _timer.Interval = _settings.IntervalSeconds * 1000;
         _ = CheckAsync();
     }
 
