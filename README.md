@@ -11,7 +11,7 @@ Notifier je porodica Windows tray aplikacija koje prate dnevna obaveštenja — 
 | Projekat | Šta radi | Dokumentacija |
 |---|---|---|
 | **Licence Notifier** (`Notifier.Licence`) | Windows tray aplikacija za licence kojima danas ističe važnost | [Licence README](src/Notifier.Licence/README.md) |
-| **Notifier.MockApi** (`Notifier.MockApi`) | ASP.NET Core minimal API za lokalni razvoj Licence aplikacije i simulaciju `/dev` ruta | [MockApi README](src/Notifier.MockApi/README.md) |
+| **Notifier.MockApi** (`Notifier.MockApi`) | ASP.NET Core minimal API za lokalni razvoj Licence i ZK aplikacije i simulaciju `/dev` ruta | [MockApi README](src/Notifier.MockApi/README.md) |
 | **MiniBiz Notifier** | Notifier za `/api/notifications/minibiz` | Još nije u ovom repou — kolege rade u svojim delovima |
 | **ZK Notifier** (`Notifier.Zk`) | Windows tray aplikacija za zadatke kojima danas ističe rok | [ZK README](src/Notifier.Zk/README.md) |
 
@@ -64,6 +64,9 @@ Kriterijum „danas ističe“ računa server. Aplikacija prati šta je novo po 
 ## 4. Struktura repoa
 
 ```
+Notifier.sln
+├─ Directory.Build.props                 # zajednički build property-ji (Nullable, ImplicitUsings...)
+├─ README.md                             # ovaj fajl — pregled svih Notifier projekata
 ├─ src/
 │  ├─ Notifier.Licence/                  # Licence Notifier → src/Notifier.Licence/README.md
 │  ├─ Notifier.Zk/                       # ZK Notifier → src/Notifier.Zk/README.md
@@ -112,3 +115,7 @@ Detaljna uputstva za Licence (podešavanja, mock rute, release, ručno testiranj
 - `.github/workflows/ci.yml`: na push/PR radi `dotnet build` + `dotnet test`.
 - `.github/workflows/release.yml`: na push tag-a `v*` (npr. `v1.0.0`) pokrene testove, publikuje self-contained single-file `LicenceNotifier.exe` i napravi GitHub Release sa tim fajlom.
 - Ručni release nije potreban: dovoljno je `git tag v1.0.0` i `git push origin v1.0.0`.
+
+## ZK rute
+
+Isti mock glumi i ZK servis: `GET /api/notifications/zk`, demo stranica `/zk` i dev rute pod `/dev/zk/`. Spisak dev ruta je u [ZK README](../Notifier.Zk/README.md#mock-rute-za-probu).
