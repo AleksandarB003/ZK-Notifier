@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Net.Http;
+using CommunityToolkit.WinUI.Notifications;
 using Notifier.Zk.Api;
 using Notifier.Zk.Logic;
 using Notifier.Zk.Models;
@@ -10,6 +11,7 @@ namespace Notifier.Zk.Tray;
 public sealed class TrayApplicationContext : ApplicationContext
 {
     private const string EndpointPath = "/api/notifications/zk";
+    private const string AppTitle = "ZK Notifier";
 
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly CancellationTokenSource _cts = new();
@@ -27,7 +29,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _settings = new SettingsStore(SettingsStore.DefaultPath).Load();
         _pollService = new PollService(new NotificationApiClient(_http, EndpointPath), () => DateTimeOffset.Now);
 
-        _openItem.Click += (_, _) => OpenTarget();
+        _openItem.Click += (_, _) => OpenUrl(_targetUrl);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add(_countItem);
@@ -41,10 +43,13 @@ public sealed class TrayApplicationContext : ApplicationContext
         _icon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "ZK Notifier",
+            Text = AppTitle,
             ContextMenuStrip = menu,
             Visible = true
         };
+        _icon.BalloonTipClicked += (_, _) => OpenUrl(_targetUrl);
+
+        ToastNotificationManagerCompat.OnActivated += OnToastActivated;
 
         _timer = new System.Windows.Forms.Timer { Interval = _settings.IntervalSeconds * 1000 };
         _timer.Tick += async (_, _) => await CheckAsync();
@@ -75,7 +80,11 @@ public sealed class TrayApplicationContext : ApplicationContext
             _openItem.Enabled = true;
             _countItem.Text = $"Broj zadataka: {result.Count}";
             _checkedItem.Text = $"Poslednja provera: {time}";
-            _icon.Text = $"ZK Notifier: zadataka danas {result.Count}";
+            _icon.Text = $"{AppTitle}: zadataka danas {result.Count}";
+
+            var message = NotificationText.For(result.Notification);
+            if (message is not null)
+                ShowToast(message, result.TargetUrl);
             return;
         }
 
@@ -83,17 +92,41 @@ public sealed class TrayApplicationContext : ApplicationContext
             ? "Server nije dostupan"
             : "Greška pri proveri";
         _checkedItem.Text = $"{problem} ({time})";
-        _icon.Text = $"ZK Notifier: {problem}";
+        _icon.Text = $"{AppTitle}: {problem}";
     }
 
-    private void OpenTarget()
+    private void ShowToast(string message, string url)
     {
-        if (UrlPolicy.TryCreateSafeBrowserUri(_targetUrl, out var uri))
+        try
+        {
+            new ToastContentBuilder()
+                .AddArgument("url", url)
+                .AddText(AppTitle)
+                .AddText(message)
+                .Show();
+        }
+        catch (Exception)
+        {
+            _icon.ShowBalloonTip(8000, AppTitle, message, ToolTipIcon.Info);
+        }
+    }
+
+    private void OnToastActivated(ToastNotificationActivatedEventArgsCompat e)
+    {
+        var args = ToastArguments.Parse(e.Argument);
+        if (args.TryGetValue("url", out string? url))
+            OpenUrl(url);
+    }
+
+    private static void OpenUrl(string? url)
+    {
+        if (UrlPolicy.TryCreateSafeBrowserUri(url, out var uri))
             Process.Start(new ProcessStartInfo(uri!.AbsoluteUri) { UseShellExecute = true });
     }
 
     protected override void ExitThreadCore()
     {
+        ToastNotificationManagerCompat.OnActivated -= OnToastActivated;
         _cts.Cancel();
         _timer.Dispose();
         _icon.Visible = false;
