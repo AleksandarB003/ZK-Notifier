@@ -62,7 +62,3 @@ dotnet test tests\Notifier.Zk.Tests
 
 - Pretpostavlja se da su server i računar u istoj vremenskoj zoni.
 - Obaveštenje u ponoć korisnik može da previdi; broj ostaje vidljiv u meniju.
-
-## ZK rute
-
-Isti mock glumi i ZK servis: `GET /api/notifications/zk`, demo stranica `/zk` i dev rute pod `/dev/zk/`. Spisak dev ruta je u [ZK README](../Notifier.Zk/README.md#mock-rute-za-probu).

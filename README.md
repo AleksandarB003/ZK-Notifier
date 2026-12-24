@@ -115,7 +115,3 @@ Detaljna uputstva za Licence (podešavanja, mock rute, release, ručno testiranj
 - `.github/workflows/ci.yml`: na push/PR radi `dotnet build` + `dotnet test`.
 - `.github/workflows/release.yml`: na push tag-a `v*` (npr. `v1.0.0`) pokrene testove, publikuje self-contained single-file `LicenceNotifier.exe` i napravi GitHub Release sa tim fajlom.
 - Ručni release nije potreban: dovoljno je `git tag v1.0.0` i `git push origin v1.0.0`.
-
-## ZK rute
-
-Isti mock glumi i ZK servis: `GET /api/notifications/zk`, demo stranica `/zk` i dev rute pod `/dev/zk/`. Spisak dev ruta je u [ZK README](../Notifier.Zk/README.md#mock-rute-za-probu).
